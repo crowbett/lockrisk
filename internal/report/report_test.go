@@ -61,7 +61,7 @@ func TestHeadlineWithGaps(t *testing.T) {
 	r = Report{Version: "test"}
 	b.Reset()
 	r.Markdown(&b)
-	if !strings.Contains(b.String(), "No risk signals in no lockfile changes.") {
+	if !strings.Contains(b.String(), "No supported lockfile changed.") {
 		t.Fatal(b.String())
 	}
 }

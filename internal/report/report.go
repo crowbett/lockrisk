@@ -94,10 +94,10 @@ func (r Report) headline() string {
 	for _, l := range r.Lockfiles {
 		files = append(files, "`"+l.Path+"`")
 	}
-	where := "no lockfile changes"
-	if len(files) > 0 {
-		where = fmt.Sprintf("%d added or updated package versions in %s", len(r.Changes), strings.Join(files, ", "))
+	if len(files) == 0 {
+		return "No supported lockfile changed."
 	}
+	where := fmt.Sprintf("%d added or updated package versions in %s", len(r.Changes), strings.Join(files, ", "))
 	var counts []string
 	for _, s := range []check.Severity{check.High, check.Medium, check.Low} {
 		if n := r.Count(s); n > 0 {
