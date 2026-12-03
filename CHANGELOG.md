@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Release binaries for Linux, macOS and Windows (amd64, arm64) with SHA-256 checksums. At a release tag the action downloads and verifies the binary instead of building from source.
 - Rust (`Cargo.lock`) and Python (`uv.lock`, `poetry.lock`), read from the crates.io sparse index and PyPI.
 - `yanked` signal (crates.io, PyPI); PyPI provenance (PEP 740) and sdist-only checks; packages from private registries are reported as unchecked.
 - `typosquat` signal: a new dependency named one edit from a top-1000 npm, PyPI or crates.io package. Lists are embedded and refreshed with `go generate ./internal/popular`.

@@ -33,14 +33,58 @@ outputs:
 runs:
   using: composite
   steps:
+    # Used at a release tag (crowbett/lockrisk@v0.1.0), the action downloads that release's
+    # binary and checks it against the release checksums. Anywhere else (a branch, a commit,
+    # a local checkout) it builds from source.
+    - name: Download lockrisk
+      id: fetch
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        ref=$(basename "$GITHUB_ACTION_PATH")
+        repo=$(basename "$(dirname "$(dirname "$GITHUB_ACTION_PATH")")")/$(basename "$(dirname "$GITHUB_ACTION_PATH")")
+        if [[ "$GITHUB_ACTION_PATH" != */_actions/* || ! "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "Not a release tag ($ref): building from source"
+          exit 0
+        fi
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) bin=lockrisk_linux_amd64 ;;
+          Linux/ARM64) bin=lockrisk_linux_arm64 ;;
+          macOS/X64) bin=lockrisk_darwin_amd64 ;;
+          macOS/ARM64) bin=lockrisk_darwin_arm64 ;;
+          Windows/X64) bin=lockrisk_windows_amd64.exe ;;
+          Windows/ARM64) bin=lockrisk_windows_arm64.exe ;;
+          *) echo "No release binary for $RUNNER_OS/$RUNNER_ARCH: building from source"; exit 0 ;;
+        esac
+        dir="$RUNNER_TEMP/lockrisk-release"
+        mkdir -p "$dir"
+        if ! gh release download "$ref" --repo "$repo" --dir "$dir" --clobber --pattern "$bin" --pattern checksums.txt; then
+          echo "::warning::Could not download the $ref release binary: building from source"
+          exit 0
+        fi
+        (
+          cd "$dir"
+          grep " $bin\$" checksums.txt > want.txt
+          if command -v sha256sum >/dev/null; then sha256sum -c want.txt; else shasum -a 256 -c want.txt; fi
+        ) || { echo "::error::$bin does not match the release checksums"; exit 2; }
+        exe="$RUNNER_TEMP/lockrisk"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+        mv "$dir/$bin" "$exe"
+        chmod +x "$exe"
+        echo "ok=true" >> "$GITHUB_OUTPUT"
+
     - uses: actions/setup-go@v7
+      if: steps.fetch.outputs.ok != 'true'
       with:
         go-version-file: ${{ github.action_path }}/go.mod
         cache: false
 
     - name: Build lockrisk
+      if: steps.fetch.outputs.ok != 'true'
       shell: bash
-      run: go build -C "$GITHUB_ACTION_PATH" -trimpath -o "$RUNNER_TEMP/lockrisk" ./cmd/lockrisk
+      run: |
+        exe="$RUNNER_TEMP/lockrisk"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+        go build -C "$GITHUB_ACTION_PATH" -trimpath -o "$exe" ./cmd/lockrisk
 
     - name: Check lockfiles
       id: run
@@ -57,7 +101,8 @@ runs:
         git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE"
         report="$RUNNER_TEMP/lockrisk.md"
         set +e
-        "$RUNNER_TEMP/lockrisk" --base "$BASE" --fail-on "$FAIL_ON" --min-age "$MIN_AGE" --out "$report"
+        exe="$RUNNER_TEMP/lockrisk"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+        "$exe" --base "$BASE" --fail-on "$FAIL_ON" --min-age "$MIN_AGE" --out "$report"
         code=$?
         set -e
         echo "report=$report" >> "$GITHUB_OUTPUT"
