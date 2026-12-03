@@ -111,8 +111,8 @@ func TestGivesUpAfterRetries(t *testing.T) {
 
 func TestVulns(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/osv/v1/querybatch":
+		switch r.URL.Path {
+		case "/osv/v1/querybatch":
 			var req struct {
 				Queries []osvQuery `json:"queries"`
 			}
@@ -131,11 +131,11 @@ func TestVulns(t *testing.T) {
 				}
 			}
 			w.Write([]byte(`{"results":[` + strings.Join(res, ",") + `]}`))
-		case r.URL.Path == "/osv/v1/vulns/GHSA-1":
+		case "/osv/v1/vulns/GHSA-1":
 			w.Write([]byte(`{"summary":"Prototype Pollution","database_specific":{"severity":"HIGH"}}`))
-		case r.URL.Path == "/osv/v1/vulns/GHSA-2":
+		case "/osv/v1/vulns/GHSA-2":
 			w.Write([]byte(`{"details":"First line\nmore","database_specific":{"severity":"moderate"}}`))
-		case r.URL.Path == "/osv/v1/vulns/GO-2022-0969":
+		case "/osv/v1/vulns/GO-2022-0969":
 			w.Write([]byte(`{"summary":"DoS in net/http"}`))
 		default:
 			http.NotFound(w, r)

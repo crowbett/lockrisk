@@ -39,7 +39,7 @@ func (r *Repo) Base(base, head string) (commit string, ok bool, err error) {
 	}
 	mb, err := git(r.Root, "merge-base", commit, head)
 	if err != nil {
-		return commit, false, nil
+		return commit, false, nil //nolint:nilerr // no reachable merge base (shallow clone): fall back to base, reported by the caller
 	}
 	return strings.TrimSpace(mb), true, nil
 }
@@ -88,7 +88,7 @@ func (r *Repo) Read(rev, path string) (data []byte, exists bool, err error) {
 	}
 	spec := rev + ":" + path
 	if _, err := git(r.Root, "cat-file", "-e", spec); err != nil {
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // cat-file -e fails exactly when the path is absent at rev
 	}
 	out, err := git(r.Root, "cat-file", "blob", spec)
 	if err != nil {
@@ -98,7 +98,7 @@ func (r *Repo) Read(rev, path string) (data []byte, exists bool, err error) {
 }
 
 func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", args...) //nolint:gosec,noctx // fixed binary, short local calls; arguments are refs and paths, never a shell
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

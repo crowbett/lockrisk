@@ -91,7 +91,7 @@ func (h *httpClient) once(ctx context.Context, method, url string, body []byte, 
 		}
 		return &transient{err: fmt.Errorf("%s %s: %w", method, url, err)}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return ErrNotFound

@@ -126,7 +126,7 @@ func Run(ctx context.Context, cfg Config, src Sources, changes []diff.Change) Re
 			continue
 		case c.Package.Source != "":
 			add(Finding{c, NonRegistrySource, Medium, fmt.Sprintf(
-				"installed from `%s`, not a registry: the publish-time, provenance and publisher checks cannot run", c.Package.Source)})
+				"installed from %#q, not a registry: the publish-time, provenance and publisher checks cannot run", c.Package.Source)})
 			continue
 		case cfg.MaxLookups > 0 && len(lookups) >= cfg.MaxLookups:
 			skip(c, "over the lookup budget (--max-lookups %d)", cfg.MaxLookups)
@@ -220,7 +220,7 @@ func checkNPM(ctx context.Context, src Sources, c diff.Change, age time.Duration
 		if age > recentPublisher {
 			sev = Low
 		}
-		add(Finding{c, PublisherChanged, sev, fmt.Sprintf("published by `%s`; %s was published by `%s`", cur.Publisher, c.From, old.Publisher)})
+		add(Finding{c, PublisherChanged, sev, fmt.Sprintf("published by %#q; %s was published by %#q", cur.Publisher, c.From, old.Publisher)})
 	}
 }
 
@@ -246,11 +246,11 @@ func scriptDiff(old, cur map[string]string, comparable, added bool) string {
 		}
 		switch prev, had := old[name]; {
 		case added:
-			parts = append(parts, fmt.Sprintf("runs `%s`: `%s`", name, cmd))
+			parts = append(parts, fmt.Sprintf("runs %#q: %#q", name, cmd))
 		case !had:
-			parts = append(parts, fmt.Sprintf("`%s` added: `%s`", name, cmd))
+			parts = append(parts, fmt.Sprintf("%#q added: %#q", name, cmd))
 		case prev != cmd:
-			parts = append(parts, fmt.Sprintf("`%s` changed: `%s` -> `%s`", name, prev, cmd))
+			parts = append(parts, fmt.Sprintf("%#q changed: %#q -> %#q", name, prev, cmd))
 		}
 	}
 	return strings.Join(parts, "; ")

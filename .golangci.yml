@@ -1,0 +1,35 @@
+# golangci-lint v2 configuration  --  https://golangci-lint.run/usage/configuration/
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    errcheck:
+      # Diagnostics to stderr: nothing useful can be done if they fail.
+      exclude-functions: [fmt.Fprint, fmt.Fprintf, fmt.Fprintln]
+    gocritic:
+      enabled-tags: [diagnostic, performance]
+      disabled-checks: [hugeParam, rangeValCopy]
+  exclusions:
+    rules:
+      # Fake HTTP handlers and fixture writes in tests may ignore write errors.
+      - path: _test\.go
+        linters: [errcheck, gosec, noctx]

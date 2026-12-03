@@ -48,8 +48,9 @@ Flags:
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
 type options struct {
@@ -74,22 +75,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "lockrisk:", err)
 		return 2
 	}
-	w := stdout
-	if opts.out != "" && opts.out != "-" {
-		f, err := os.Create(opts.out)
-		if err != nil {
-			fmt.Fprintln(stderr, "lockrisk:", err)
-			return 2
-		}
-		defer f.Close()
-		w = f
-	}
-	if opts.format == "json" {
-		err = rep.JSON(w)
-	} else {
-		err = rep.Markdown(w)
-	}
-	if err != nil {
+	if err := write(rep, opts, stdout); err != nil {
 		fmt.Fprintln(stderr, "lockrisk:", err)
 		return 2
 	}
@@ -101,6 +87,25 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+func write(rep report.Report, o options, stdout io.Writer) error {
+	render := rep.Markdown
+	if o.format == "json" {
+		render = rep.JSON
+	}
+	if o.out == "" || o.out == "-" {
+		return render(stdout)
+	}
+	f, err := os.Create(o.out)
+	if err != nil {
+		return err
+	}
+	if err := render(f); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func parseFlags(args []string, stderr io.Writer) (options, error) {
