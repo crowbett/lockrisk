@@ -14,10 +14,11 @@ import (
 func sample() Report {
 	up := diff.Change{Lockfile: "package-lock.json", From: "1.0.0", Package: lockfile.Package{Ecosystem: lockfile.NPM, Name: "worm", Version: "1.0.1"}}
 	added := diff.Change{Lockfile: "go.sum", Package: lockfile.Package{Ecosystem: lockfile.Go, Name: "example.com/m", Version: "v0.1.0"}}
+	graph := diff.Change{Lockfile: "go.sum", Package: lockfile.Package{Ecosystem: lockfile.Go, Name: "example.com/graph", Version: "v1.0.0", GraphOnly: true}}
 	return Report{
 		Version:   "test",
 		Lockfiles: []Lockfile{{"package-lock.json", 1, 1}, {"go.sum", 1, 0}},
-		Changes:   []diff.Change{up, added},
+		Changes:   []diff.Change{up, added, graph},
 		Result: check.Result{
 			Findings: []check.Finding{
 				{Change: up, Signal: check.InstallScript, Severity: check.High, Detail: "`postinstall` added: `a | b`"},
@@ -42,10 +43,14 @@ func TestMarkdown(t *testing.T) {
 		"<summary>1 check could not run</summary>",
 		"- `example.com/m` new v0.1.0: publish time: no record",
 		"2 Go module versions were not checked",
+		"<summary>2 package versions added or updated</summary>",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("missing %q in\n%s", want, md)
 		}
+	}
+	if strings.Contains(md, "example.com/graph") {
+		t.Error("graph-only module listed")
 	}
 }
 
@@ -87,7 +92,7 @@ func TestJSON(t *testing.T) {
 	var got struct {
 		Counts   map[string]int
 		Findings []map[string]string
-		Changes  []map[string]string
+		Changes  []map[string]any
 	}
 	if err := json.Unmarshal(b.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -97,6 +102,9 @@ func TestJSON(t *testing.T) {
 	}
 	if f := got.Findings[0]; f["name"] != "worm" || f["from"] != "1.0.0" || f["severity"] != "high" || f["signal"] != "install-script" {
 		t.Errorf("finding %v", f)
+	}
+	if len(got.Changes) != 3 {
+		t.Errorf("JSON must keep graph-only changes: %v", got.Changes)
 	}
 	if _, ok := got.Changes[1]["from"]; ok {
 		t.Error("added package has a from")

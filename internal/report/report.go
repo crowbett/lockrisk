@@ -70,9 +70,10 @@ func (r Report) Markdown(w io.Writer) error {
 		}
 		b.WriteString("\n</details>\n")
 	}
-	if n := len(r.Changes); n > 0 {
+	if built := r.built(); len(built) > 0 {
+		n := len(built)
 		fmt.Fprintf(&b, "\n<details><summary>%d package versions added or updated</summary>\n\n| Package | Change | Lockfile |\n|---|---|---|\n", n)
-		for i, c := range r.Changes {
+		for i, c := range built {
 			if i == maxRows {
 				fmt.Fprintf(&b, "\n%d more not shown.\n", n-maxRows)
 				break
@@ -97,7 +98,7 @@ func (r Report) headline() string {
 	if len(files) == 0 {
 		return "No supported lockfile changed."
 	}
-	where := fmt.Sprintf("%d added or updated package versions in %s", len(r.Changes), strings.Join(files, ", "))
+	where := fmt.Sprintf("%d added or updated package versions in %s", len(r.built()), strings.Join(files, ", "))
 	var counts []string
 	for _, s := range []check.Severity{check.High, check.Medium, check.Low} {
 		if n := r.Count(s); n > 0 {
@@ -112,6 +113,17 @@ func (r Report) headline() string {
 		return line
 	}
 	return fmt.Sprintf("**%s** across %s.", strings.Join(counts, ", "), where)
+}
+
+// built drops Go modules that go.sum lists for their go.mod only: no code of theirs is built.
+func (r Report) built() []diff.Change {
+	var out []diff.Change
+	for _, c := range r.Changes {
+		if !c.Package.GraphOnly {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func change(c diff.Change) string {
@@ -139,10 +151,11 @@ type jsonPkg struct {
 	Name      string `json:"name"`
 	From      string `json:"from,omitempty"`
 	To        string `json:"to"`
+	GraphOnly bool   `json:"graph_only,omitempty"`
 }
 
 func pkg(c diff.Change) jsonPkg {
-	return jsonPkg{c.Lockfile, string(c.Package.Ecosystem), c.Package.Name, c.From, c.Package.Version}
+	return jsonPkg{c.Lockfile, string(c.Package.Ecosystem), c.Package.Name, c.From, c.Package.Version, c.Package.GraphOnly}
 }
 
 // JSON writes the machine-readable form, untruncated.
