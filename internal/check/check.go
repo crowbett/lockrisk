@@ -164,9 +164,10 @@ type skipFunc func(diff.Change, string, ...any)
 
 func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add addFunc, skip skipFunc) {
 	p := c.Package
+	age := time.Duration(-1) // unknown
 	if published, err := src.PublishedAt(ctx, string(p.Ecosystem), p.Name, p.Version); err != nil {
 		skip(c, "publish time: %s", reason(err))
-	} else if age := cfg.Now.Sub(published); age < cfg.MinAge {
+	} else if age = cfg.Now.Sub(published); age < cfg.MinAge {
 		sev := Medium
 		if age < min(cfg.MinAge, freshHigh) {
 			sev = High
@@ -174,11 +175,15 @@ func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add a
 		add(Finding{c, FreshRelease, sev, fmt.Sprintf("published %s ago (%s)", humanAge(age), published.UTC().Format("2006-01-02 15:04 UTC"))})
 	}
 	if p.Ecosystem == lockfile.NPM {
-		checkNPM(ctx, src, c, add, skip)
+		checkNPM(ctx, src, c, age, add, skip)
 	}
 }
 
-func checkNPM(ctx context.Context, src Sources, c diff.Change, add addFunc, skip skipFunc) {
+// recentPublisher is the release age within which a publisher change is medium severity.
+// An older release by a different maintainer is usually a handover, not a takeover.
+const recentPublisher = 90 * 24 * time.Hour
+
+func checkNPM(ctx context.Context, src Sources, c diff.Change, age time.Duration, add addFunc, skip skipFunc) {
 	p := c.Package
 	cur, err := src.NPMVersion(ctx, p.Name, p.Version)
 	if err != nil {
@@ -200,7 +205,7 @@ func checkNPM(ctx context.Context, src Sources, c diff.Change, add addFunc, skip
 	}
 	// Without the previous version's metadata, the old lockfile's hasInstallScript flag is the baseline.
 	comparable := c.Added() || haveOld || !c.FromPackage.InstallScript
-	if d := scriptDiff(old.InstallScripts, cur.InstallScripts, comparable); d != "" {
+	if d := scriptDiff(old.InstallScripts, cur.InstallScripts, comparable, c.Added()); d != "" {
 		add(Finding{c, InstallScript, scriptSeverity(c), d})
 	}
 	if !haveOld {
@@ -211,7 +216,11 @@ func checkNPM(ctx context.Context, src Sources, c diff.Change, add addFunc, skip
 	}
 	trusted := cur.Publisher == "GitHub Actions" && cur.Provenance
 	if old.Publisher != "" && cur.Publisher != "" && old.Publisher != cur.Publisher && !trusted {
-		add(Finding{c, PublisherChanged, Medium, fmt.Sprintf("published by `%s`; %s was published by `%s`", cur.Publisher, c.From, old.Publisher)})
+		sev := Medium
+		if age > recentPublisher {
+			sev = Low
+		}
+		add(Finding{c, PublisherChanged, sev, fmt.Sprintf("published by `%s`; %s was published by `%s`", cur.Publisher, c.From, old.Publisher)})
 	}
 }
 
@@ -225,7 +234,7 @@ func scriptSeverity(c diff.Change) Severity {
 
 // scriptDiff describes new or changed install scripts. Without a trustworthy baseline
 // (comparable false) only a newly added package's scripts are reported.
-func scriptDiff(old, cur map[string]string, comparable bool) string {
+func scriptDiff(old, cur map[string]string, comparable, added bool) string {
 	if !comparable || len(cur) == 0 {
 		return ""
 	}
@@ -236,6 +245,8 @@ func scriptDiff(old, cur map[string]string, comparable bool) string {
 			continue
 		}
 		switch prev, had := old[name]; {
+		case added:
+			parts = append(parts, fmt.Sprintf("runs `%s`: `%s`", name, cmd))
 		case !had:
 			parts = append(parts, fmt.Sprintf("`%s` added: `%s`", name, cmd))
 		case prev != cmd:

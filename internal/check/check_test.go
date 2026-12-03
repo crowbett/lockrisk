@@ -83,6 +83,8 @@ func TestSignals(t *testing.T) {
 			"native@1.1.0":   {Publisher: "bob", InstallScripts: map[string]string{"postinstall": "node install.js"}},
 			"newdep@0.1.0":   {Publisher: "carol", InstallScripts: map[string]string{"install": "node-gyp rebuild"}},
 			"lodash@4.17.15": {Publisher: "jdalton"},
+			"handover@1.0.0": {Publisher: "jdalton"},
+			"handover@2.0.0": {Publisher: "bnjmnt4n"},
 			"lodash@4.17.21": {Publisher: "jdalton"},
 		},
 		published: map[string]time.Time{
@@ -91,6 +93,7 @@ func TestSignals(t *testing.T) {
 			"native@1.1.0":   old(),
 			"newdep@0.1.0":   old(),
 			"lodash@4.17.21": old(),
+			"handover@2.0.0": old(),
 		},
 		vulns: map[string][]registry.Vuln{
 			"lodash@4.17.21": {{ID: "GHSA-old", Severity: "HIGH"}, {ID: "GHSA-new", Severity: "LOW", Summary: "x"}},
@@ -103,14 +106,16 @@ func TestSignals(t *testing.T) {
 		npmChange("native", "1.0.0", "1.1.0"),
 		npmChange("newdep", "", "0.1.0"),
 		npmChange("lodash", "4.17.15", "4.17.21"),
+		npmChange("handover", "1.0.0", "2.0.0"),
 	}
 	got := summary(Run(context.Background(), cfg(), src, changes))
 	want := `high fresh-release worm@1.0.1: published 5h ago (2026-12-03 07:00 UTC)
 high install-script worm@1.0.1: ` + "`postinstall` added: `node bundle.js`" + `
 high provenance-dropped worm@1.0.1: 1.0.0 had a provenance attestation; 1.0.1 has none
 medium fresh-release calm@2.1.0: published 5d ago (2026-11-28 12:00 UTC)
-medium install-script newdep@0.1.0: ` + "`install` added: `node-gyp rebuild`" + `
+medium install-script newdep@0.1.0: ` + "runs `install`: `node-gyp rebuild`" + `
 medium publisher-changed worm@1.0.1: published by ` + "`mallory`; 1.0.0 was published by `alice`" + `
+low publisher-changed handover@2.0.0: published by ` + "`bnjmnt4n`; 1.0.0 was published by `jdalton`" + `
 low known-vuln lodash@4.17.21: [GHSA-new](https://osv.dev/vulnerability/GHSA-new) (low): x
 `
 	if got != want {
