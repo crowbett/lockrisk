@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/crowbett/lockrisk/internal/check"
@@ -51,9 +53,10 @@ func (r Report) Markdown(w io.Writer) error {
 	b.WriteString(r.headline() + "\n")
 	if len(r.Result.Findings) > 0 {
 		b.WriteString("\n| Severity | Package | Change | Signal | Detail |\n|---|---|---|---|---|\n")
-		for i, f := range r.Result.Findings {
+		rows := rows(r.Result.Findings)
+		for i, f := range rows {
 			if i == maxRows {
-				fmt.Fprintf(&b, "\n%d more findings are not shown; run with `--format json` for all of them.\n", len(r.Result.Findings)-maxRows)
+				fmt.Fprintf(&b, "\n%d more rows are not shown; run with `--format json` for all findings.\n", len(rows)-maxRows)
 				break
 			}
 			fmt.Fprintf(&b, "| %s | `%s` | %s | %s | %s |\n", f.Severity, f.Change.Package.Name, change(f.Change), f.Signal, cell(f.Detail))
@@ -209,3 +212,62 @@ func (r Report) JSON(w io.Writer) error {
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)
 }
+
+// maxVulnRows is how many known-vuln rows one package version gets before they collapse
+// into a single row listing every advisory.
+const maxVulnRows = 3
+
+// advisoryLink matches the "[ID](url) (rating)" start of a known-vuln detail.
+var advisoryLink = regexp.MustCompile(`^(\[[^\]]+\]\([^)]+\)) \(([a-z]+)\)`)
+
+// rows merges a package version's known-vuln findings into one row when there are more
+// than maxVulnRows of them, listing advisories by rating (critical first). Findings are
+// sorted by severity, so the merged row keeps the worst. JSON output keeps every finding.
+func rows(fs []check.Finding) []check.Finding {
+	key := func(f check.Finding) string {
+		return f.Change.Lockfile + "\x00" + f.Change.Package.ID()
+	}
+	type advisory struct {
+		rank int
+		link string
+	}
+	groups := map[string][]advisory{}
+	for _, f := range fs {
+		if f.Signal != check.KnownVuln {
+			continue
+		}
+		a := advisory{rank: len(ratings), link: f.Detail}
+		if m := advisoryLink.FindStringSubmatch(f.Detail); m != nil {
+			a.link = m[1] + " (" + m[2] + ")"
+			if r := slices.Index(ratings, m[2]); r >= 0 {
+				a.rank = r
+			}
+		}
+		groups[key(f)] = append(groups[key(f)], a)
+	}
+	var out []check.Finding
+	done := map[string]bool{}
+	for _, f := range fs {
+		k := key(f)
+		g := groups[k]
+		if f.Signal != check.KnownVuln || len(g) <= maxVulnRows {
+			out = append(out, f)
+			continue
+		}
+		if done[k] {
+			continue
+		}
+		done[k] = true
+		slices.SortStableFunc(g, func(a, b advisory) int { return a.rank - b.rank })
+		links := make([]string, len(g))
+		for i, a := range g {
+			links[i] = a.link
+		}
+		f.Detail = fmt.Sprintf("%d advisories, worst first: %s", len(g), strings.Join(links, ", "))
+		out = append(out, f)
+	}
+	return out
+}
+
+// ratings orders advisory ratings as known-vuln details label them, worst first.
+var ratings = []string{"critical", "high", "moderate", "medium", "low", "unrated"}

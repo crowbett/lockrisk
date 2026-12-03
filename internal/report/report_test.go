@@ -79,7 +79,7 @@ func TestMarkdownTruncates(t *testing.T) {
 	}
 	var b bytes.Buffer
 	r.Markdown(&b)
-	if !strings.Contains(b.String(), "7 more findings are not shown") {
+	if !strings.Contains(b.String(), "7 more rows are not shown") {
 		t.Fatal("no truncation note")
 	}
 }
@@ -113,5 +113,44 @@ func TestJSON(t *testing.T) {
 	(Report{}).JSON(&b)
 	if !strings.Contains(b.String(), `"findings": []`) || !strings.Contains(b.String(), `"lockfiles": []`) {
 		t.Errorf("empty report should use empty arrays: %s", b.String())
+	}
+}
+
+func TestMarkdownMergesAdvisories(t *testing.T) {
+	r := sample()
+	up := r.Result.Findings[0].Change
+	other := diff.Change{Lockfile: "package-lock.json", Package: lockfile.Package{Ecosystem: lockfile.NPM, Name: "few", Version: "2.0.0"}}
+	vuln := func(c diff.Change, id, label string, sev check.Severity) check.Finding {
+		return check.Finding{Change: c, Signal: check.KnownVuln, Severity: sev,
+			Detail: "[" + id + "](https://osv.dev/vulnerability/" + id + ") (" + label + "): summary of " + id}
+	}
+	r.Result.Findings = []check.Finding{
+		vuln(up, "GHSA-2", "high", check.High),
+		vuln(up, "GHSA-1", "critical", check.High),
+		vuln(other, "GHSA-9", "high", check.High),
+		vuln(up, "GHSA-3", "moderate", check.Medium),
+		vuln(up, "GHSA-4", "low", check.Low),
+	}
+	var b bytes.Buffer
+	if err := r.Markdown(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	want := "| high | `worm` | 1.0.0 → 1.0.1 | known-vuln | 4 advisories, worst first: [GHSA-1](https://osv.dev/vulnerability/GHSA-1) (critical), [GHSA-2](https://osv.dev/vulnerability/GHSA-2) (high), [GHSA-3](https://osv.dev/vulnerability/GHSA-3) (moderate), [GHSA-4](https://osv.dev/vulnerability/GHSA-4) (low) |"
+	if !strings.Contains(out, want) {
+		t.Errorf("no merged row in\n%s", out)
+	}
+	if !strings.Contains(out, "| high | `few` | new 2.0.0 | known-vuln | [GHSA-9](https://osv.dev/vulnerability/GHSA-9) (high): summary of GHSA-9 |") {
+		t.Errorf("a package with few advisories lost its row:\n%s", out)
+	}
+	if strings.Count(out, "known-vuln") != 2 {
+		t.Errorf("want 2 known-vuln rows:\n%s", out)
+	}
+	var j bytes.Buffer
+	if err := r.JSON(&j); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(j.String(), `"known-vuln"`) != 5 {
+		t.Errorf("JSON must keep every finding:\n%s", j.String())
 	}
 }

@@ -152,7 +152,7 @@ func (c *Client) vulnDetails(ctx context.Context, ids [][]string) (map[string]Vu
 				}
 				return
 			}
-			summary := doc.Summary
+			summary := strings.TrimSpace(doc.Summary)
 			if summary == "" {
 				summary = firstSentence(doc.Details)
 			}
