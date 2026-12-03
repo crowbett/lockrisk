@@ -1,0 +1,63 @@
+package check
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/crowbett/lockrisk/internal/diff"
+	"github.com/crowbett/lockrisk/internal/lockfile"
+	"github.com/crowbett/lockrisk/internal/registry"
+)
+
+func change(eco lockfile.Ecosystem, name, from, to string) diff.Change {
+	c := diff.Change{Lockfile: "x.lock", Package: lockfile.Package{Ecosystem: eco, Name: name, Version: to}, From: from}
+	if from != "" {
+		c.FromPackage = lockfile.Package{Ecosystem: eco, Name: name, Version: from}
+	}
+	return c
+}
+
+func TestCratesAndPyPI(t *testing.T) {
+	src := &fake{
+		published: map[string]time.Time{},
+		crates: map[string]registry.CrateVersion{
+			"badcrate@0.2.1":  {Yanked: true},
+			"goodcrate@1.0.1": {},
+		},
+		pypi: map[string]registry.PyPIVersion{
+			"lib@1.0.0":    {HasWheel: true, HasSdist: true, File: "lib-1.0.0.tar.gz"},
+			"lib@1.0.1":    {HasSdist: true, File: "lib-1.0.1.tar.gz"},
+			"pulled@2.0.0": {Yanked: true, YankedReason: "broken wheel", HasWheel: true, File: "pulled-2.0.0-py3-none-any.whl"},
+			"oldpkg@0.6.2": {HasSdist: true, File: "oldpkg-0.6.2.tar.gz"},
+		},
+		prov: map[string]bool{"lib@1.0.0/lib-1.0.0.tar.gz": true},
+	}
+	private := change(lockfile.PyPI, "internal-tool", "", "3.0.0")
+	private.Package.Registry = "https://pypi.corp.example/simple"
+	res := Run(context.Background(), cfg(), src, []diff.Change{
+		change(lockfile.Crates, "badcrate", "0.2.0", "0.2.1"),
+		change(lockfile.Crates, "goodcrate", "1.0.0", "1.0.1"),
+		change(lockfile.PyPI, "lib", "1.0.0", "1.0.1"),
+		change(lockfile.PyPI, "pulled", "", "2.0.0"),
+		change(lockfile.PyPI, "oldpkg", "", "0.6.2"),
+		private,
+	})
+	got := summary(res)
+	for _, want := range []string{
+		"high yanked badcrate@0.2.1: yanked from crates.io",
+		"high provenance-dropped lib@1.0.1: 1.0.0 had a provenance attestation; 1.0.1 has none",
+		"high yanked pulled@2.0.0: yanked from PyPI: broken wheel",
+		"medium install-script lib@1.0.1: 1.0.0 shipped wheels; 1.0.1 ships only a source distribution",
+		"low install-script oldpkg@0.6.2: only a source distribution",
+		"unchecked internal-tool@3.0.0: comes from https://pypi.corp.example/simple, a registry lockrisk does not query",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "goodcrate@1.0.1: ") && !strings.Contains(got, "unchecked goodcrate@1.0.1: publish time") {
+		t.Errorf("clean crate flagged:\n%s", got)
+	}
+}

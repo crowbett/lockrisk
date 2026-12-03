@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -19,6 +20,8 @@ type Vuln struct {
 	// Severity is the advisory's own rating (LOW, MODERATE, HIGH, CRITICAL), or "" when
 	// unrated (the Go vulnerability database does not rate severity).
 	Severity string
+	// Aliases are other IDs for the same issue (CVE, GHSA, PYSEC...).
+	Aliases []string
 }
 
 // osvBatch is OSV's documented maximum queries per querybatch call.
@@ -133,8 +136,9 @@ func (c *Client) vulnDetails(ctx context.Context, ids [][]string) (map[string]Vu
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			var doc struct {
-				Summary          string `json:"summary"`
-				Details          string `json:"details"`
+				Summary          string   `json:"summary"`
+				Details          string   `json:"details"`
+				Aliases          []string `json:"aliases"`
 				DatabaseSpecific struct {
 					Severity string `json:"severity"`
 				} `json:"database_specific"`
@@ -150,11 +154,87 @@ func (c *Client) vulnDetails(ctx context.Context, ids [][]string) (map[string]Vu
 			}
 			summary := doc.Summary
 			if summary == "" {
-				summary, _, _ = strings.Cut(doc.Details, "\n")
+				summary = firstSentence(doc.Details)
 			}
-			uniq[id] = Vuln{ID: id, Summary: summary, Severity: strings.ToUpper(doc.DatabaseSpecific.Severity)}
+			uniq[id] = Vuln{ID: id, Summary: summary, Severity: strings.ToUpper(doc.DatabaseSpecific.Severity), Aliases: doc.Aliases}
 		}()
 	}
 	wg.Wait()
 	return uniq, firstErr
+}
+
+// maxSummary bounds a summary taken from an advisory's details.
+const maxSummary = 160
+
+// firstSentence shortens advisory details to their first sentence, cut at a word boundary.
+func firstSentence(details string) string {
+	s, _, _ := strings.Cut(strings.TrimSpace(details), "\n")
+	if i := strings.Index(s, ". "); i > 0 {
+		s = s[:i+1]
+	}
+	if len(s) <= maxSummary {
+		return s
+	}
+	cut := strings.LastIndexByte(s[:maxSummary], ' ')
+	if cut < maxSummary/2 {
+		cut = maxSummary
+	}
+	return s[:cut] + "…"
+}
+
+// Dedupe collapses advisories that alias one another (a GHSA, its PYSEC copy, the CVE)
+// into one, keeping the best-known ID and any severity rating the group has.
+func Dedupe(vs []Vuln) []Vuln {
+	parent := map[string]string{}
+	var find func(string) string
+	find = func(x string) string {
+		if p, ok := parent[x]; ok && p != x {
+			r := find(p)
+			parent[x] = r
+			return r
+		}
+		parent[x] = x
+		return x
+	}
+	for _, v := range vs {
+		for _, a := range v.Aliases {
+			parent[find(a)] = find(v.ID)
+		}
+	}
+	best := map[string]Vuln{}
+	var order []string
+	for _, v := range vs {
+		root := find(v.ID)
+		cur, seen := best[root]
+		if !seen {
+			order = append(order, root)
+			best[root] = v
+			continue
+		}
+		keep, other := cur, v
+		if idRank(v.ID) < idRank(cur.ID) {
+			keep, other = v, cur
+		}
+		if keep.Severity == "" {
+			keep.Severity = other.Severity
+		}
+		keep.Aliases = append(slices.Clone(keep.Aliases), other.ID)
+		keep.Aliases = append(keep.Aliases, other.Aliases...)
+		best[root] = keep
+	}
+	out := make([]Vuln, 0, len(order))
+	for _, r := range order {
+		out = append(out, best[r])
+	}
+	return out
+}
+
+// idRank prefers reviewed, rated databases: GHSA, then the ecosystem databases, then the rest.
+func idRank(id string) int {
+	for i, p := range []string{"GHSA-", "GO-", "RUSTSEC-", "PYSEC-"} {
+		if strings.HasPrefix(id, p) {
+			return i
+		}
+	}
+	return 9
 }

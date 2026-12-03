@@ -16,7 +16,7 @@ func newTestClient(t *testing.T, h http.Handler) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	c := New(Endpoints{NPM: srv.URL + "/npm", GoProxy: srv.URL + "/go", DepsDev: srv.URL + "/dd", OSV: srv.URL + "/osv"}, "lockrisk-test")
+	c := New(Endpoints{NPM: srv.URL + "/npm", GoProxy: srv.URL + "/go", DepsDev: srv.URL + "/dd", OSV: srv.URL + "/osv", Crates: srv.URL + "/crates", PyPI: srv.URL + "/pypi"}, "lockrisk-test")
 	c.h.backoff = time.Millisecond
 	return c
 }
@@ -150,7 +150,7 @@ func TestVulns(t *testing.T) {
 	if len(got) != 3 || len(got[0]) != 2 || len(got[1]) != 0 || len(got[2]) != 2 {
 		t.Fatalf("got %+v", got)
 	}
-	if got[0][1] != (Vuln{"GHSA-2", "First line", "MODERATE"}) || got[2][0] != (Vuln{"GO-2022-0969", "DoS in net/http", ""}) {
+	if !sameVuln(got[0][1], Vuln{ID: "GHSA-2", Summary: "First line", Severity: "MODERATE"}) || !sameVuln(got[2][0], Vuln{ID: "GO-2022-0969", Summary: "DoS in net/http"}) {
 		t.Fatalf("details: %+v", got)
 	}
 }
@@ -162,4 +162,108 @@ func TestEscaping(t *testing.T) {
 	if got := npmName("@types/node"); got != "@types%2fnode" {
 		t.Errorf("npmName = %s", got)
 	}
+}
+
+func TestCratesAndPyPI(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/crates/it/oa/itoa":
+			w.Write([]byte(`{"vers":"1.0.10","yanked":true}` + "\n" + `{"vers":"1.0.11","yanked":false,"pubtime":"2026-11-09T01:42:29Z"}` + "\n"))
+		case "/crates/3/s/syn":
+			w.Write([]byte(`{"vers":"2.0.0","yanked":false}` + "\n"))
+		case "/dd/v3/systems/cargo/packages/syn/versions/2.0.0":
+			w.Write([]byte(`{"publishedAt":"2023-03-18T00:00:00Z"}`))
+		case "/pypi/pypi/requests/2.32.3/json":
+			w.Write([]byte(`{"info":{"yanked":false},"urls":[
+				{"filename":"requests-2.32.3-py3-none-any.whl","packagetype":"bdist_wheel","upload_time_iso_8601":"2024-05-29T15:37:47.027275Z"},
+				{"filename":"requests-2.32.3.tar.gz","packagetype":"sdist","upload_time_iso_8601":"2024-05-29T15:37:49.536140Z"}]}`))
+		case "/pypi/integrity/requests/2.32.3/requests-2.32.3.tar.gz/provenance":
+			w.Write([]byte(`{"attestation_bundles":[{"publisher":{"kind":"GitHub"}}],"version":1}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	ctx := context.Background()
+	v, err := c.CrateVersion(ctx, "itoa", "1.0.10")
+	if err != nil || !v.Yanked {
+		t.Fatalf("itoa 1.0.10: %+v %v", v, err)
+	}
+	for _, tc := range []struct{ eco, name, ver, want string }{
+		{"crates.io", "itoa", "1.0.11", "2026-11-09T01:42:29Z"},
+		{"crates.io", "syn", "2.0.0", "2023-03-18T00:00:00Z"}, // no pubtime in the index: deps.dev
+		{"PyPI", "requests", "2.32.3", "2024-05-29T15:37:47Z"},
+	} {
+		got, err := c.PublishedAt(ctx, tc.eco, tc.name, tc.ver)
+		if err != nil || got.UTC().Truncate(time.Second).Format(time.RFC3339) != tc.want {
+			t.Errorf("%s %s: %v %v", tc.name, tc.ver, got, err)
+		}
+	}
+	if _, err := c.CrateVersion(ctx, "itoa", "9.9.9"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing crate version: %v", err)
+	}
+	p, err := c.PyPIVersion(ctx, "requests", "2.32.3")
+	if err != nil || !p.HasWheel || !p.HasSdist || p.File != "requests-2.32.3.tar.gz" {
+		t.Fatalf("pypi: %+v %v", p, err)
+	}
+	if ok, err := c.PyPIProvenance(ctx, "requests", "2.32.3", p.File); !ok || err != nil {
+		t.Errorf("provenance: %v %v", ok, err)
+	}
+	if ok, err := c.PyPIProvenance(ctx, "requests", "2.32.3", "other.whl"); ok || err != nil {
+		t.Errorf("missing provenance: %v %v", ok, err)
+	}
+}
+
+func TestCrateIndexPath(t *testing.T) {
+	for name, want := range map[string]string{"a": "1/a", "ab": "2/ab", "syn": "3/s/syn", "Serde": "se/rd/serde"} {
+		if got := crateIndexPath(name); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestCachesGETs(t *testing.T) {
+	var calls atomic.Int32
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Write([]byte(`{"_npmUser":{"name":"x"}}`))
+	}))
+	for range 3 {
+		if _, err := c.NPMVersion(context.Background(), "x", "1.0.0"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("%d requests for one URL", calls.Load())
+	}
+}
+
+func TestDedupe(t *testing.T) {
+	got := Dedupe([]Vuln{
+		{ID: "PYSEC-2023-192", Aliases: []string{"CVE-2023-43804", "GHSA-v845-jxx5-vc9f"}},
+		{ID: "GHSA-v845-jxx5-vc9f", Severity: "HIGH", Aliases: []string{"CVE-2023-43804"}},
+		{ID: "GO-2024-1", Aliases: []string{"CVE-2024-9"}},
+		{ID: "GHSA-aaaa", Aliases: []string{"CVE-2024-9"}},
+		{ID: "OSV-1"},
+	})
+	var ids []string
+	for _, v := range got {
+		ids = append(ids, v.ID+":"+v.Severity)
+	}
+	if strings.Join(ids, " ") != "GHSA-v845-jxx5-vc9f:HIGH GHSA-aaaa: OSV-1:" {
+		t.Fatalf("got %v", ids)
+	}
+}
+
+func TestFirstSentence(t *testing.T) {
+	if got := firstSentence("urllib3 is a client. It leaks cookies.\nmore"); got != "urllib3 is a client." {
+		t.Errorf("got %q", got)
+	}
+	long := strings.Repeat("word ", 60)
+	if got := firstSentence(long); len(got) > maxSummary+3 || !strings.HasSuffix(got, "…") {
+		t.Errorf("not truncated: %q", got)
+	}
+}
+
+func sameVuln(a, b Vuln) bool {
+	return a.ID == b.ID && a.Summary == b.Summary && a.Severity == b.Severity
 }

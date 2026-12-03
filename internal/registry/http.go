@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -26,7 +27,13 @@ type httpClient struct {
 	userAgent string
 	retries   int
 	backoff   time.Duration
+
+	mu    sync.Mutex
+	cache map[string][]byte // GET bodies by URL, for one run
 }
+
+// maxCached bounds the bodies kept in the cache; large npm packuments are not kept.
+const maxCached = 4 << 20
 
 func newHTTPClient(userAgent string) *httpClient {
 	return &httpClient{
@@ -38,7 +45,37 @@ func newHTTPClient(userAgent string) *httpClient {
 }
 
 func (h *httpClient) getJSON(ctx context.Context, url string, v any) error {
-	return h.do(ctx, http.MethodGet, url, nil, v)
+	data, err := h.get(ctx, url)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("GET %s: decoding: %w", url, err)
+	}
+	return nil
+}
+
+// get returns a GET body, from the cache when this run fetched the URL before.
+func (h *httpClient) get(ctx context.Context, url string) ([]byte, error) {
+	h.mu.Lock()
+	data, ok := h.cache[url]
+	h.mu.Unlock()
+	if ok {
+		return data, nil
+	}
+	data, err := h.do(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) <= maxCached {
+		h.mu.Lock()
+		if h.cache == nil {
+			h.cache = map[string][]byte{}
+		}
+		h.cache[url] = data
+		h.mu.Unlock()
+	}
+	return data, nil
 }
 
 func (h *httpClient) postJSON(ctx context.Context, url string, body, v any) error {
@@ -46,17 +83,23 @@ func (h *httpClient) postJSON(ctx context.Context, url string, body, v any) erro
 	if err != nil {
 		return err
 	}
-	return h.do(ctx, http.MethodPost, url, b, v)
+	data, err := h.do(ctx, http.MethodPost, url, b)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("POST %s: decoding: %w", url, err)
+	}
+	return nil
 }
 
 // do retries transport errors, 429 and 5xx with exponential backoff, honouring Retry-After.
-func (h *httpClient) do(ctx context.Context, method, url string, body []byte, v any) error {
-	var err error
+func (h *httpClient) do(ctx context.Context, method, url string, body []byte) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
-		err = h.once(ctx, method, url, body, v)
+		data, err := h.once(ctx, method, url, body)
 		var t *transient
 		if err == nil || !errors.As(err, &t) || attempt == h.retries {
-			return err
+			return data, err
 		}
 		wait := h.backoff << attempt
 		if t.retryAfter > 0 {
@@ -64,20 +107,20 @@ func (h *httpClient) do(ctx context.Context, method, url string, body []byte, v 
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(wait):
 		}
 	}
 }
 
-func (h *httpClient) once(ctx context.Context, method, url string, body []byte, v any) error {
+func (h *httpClient) once(ctx context.Context, method, url string, body []byte) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, rd)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", h.userAgent)
 	req.Header.Set("Accept", "application/json")
@@ -87,34 +130,31 @@ func (h *httpClient) once(ctx context.Context, method, url string, body []byte, 
 	resp, err := h.c.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		return &transient{err: fmt.Errorf("%s %s: %w", method, url, err)}
+		return nil, &transient{err: fmt.Errorf("%s %s: %w", method, url, err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return ErrNotFound
+		return nil, ErrNotFound
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return &transient{
+		return nil, &transient{
 			err:        fmt.Errorf("%s %s: HTTP %d", method, url, resp.StatusCode),
 			retryAfter: time.Duration(secs) * time.Second,
 		}
 	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%s %s: HTTP %d", method, url, resp.StatusCode)
+		return nil, fmt.Errorf("%s %s: HTTP %d", method, url, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
-		return &transient{err: fmt.Errorf("%s %s: reading body: %w", method, url, err)}
+		return nil, &transient{err: fmt.Errorf("%s %s: reading body: %w", method, url, err)}
 	}
 	if len(data) > maxBody {
-		return fmt.Errorf("%s %s: response larger than %d MB", method, url, maxBody>>20)
+		return nil, fmt.Errorf("%s %s: response larger than %d MB", method, url, maxBody>>20)
 	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("%s %s: decoding: %w", method, url, err)
-	}
-	return nil
+	return data, nil
 }
 
 type transient struct {

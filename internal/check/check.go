@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -54,6 +55,7 @@ const (
 	PublisherChanged  = "publisher-changed"
 	KnownVuln         = "known-vuln"
 	NonRegistrySource = "non-registry-source"
+	Yanked            = "yanked"
 )
 
 // Finding is one risk signal on one change.
@@ -75,6 +77,9 @@ type Sources interface {
 	NPMVersion(ctx context.Context, name, version string) (registry.NPMVersion, error)
 	PublishedAt(ctx context.Context, eco, name, version string) (time.Time, error)
 	Vulns(ctx context.Context, qs []registry.Query) ([][]registry.Vuln, error)
+	CrateVersion(ctx context.Context, name, version string) (registry.CrateVersion, error)
+	PyPIVersion(ctx context.Context, name, version string) (registry.PyPIVersion, error)
+	PyPIProvenance(ctx context.Context, name, version, file string) (bool, error)
 }
 
 // Config tunes a run.
@@ -128,6 +133,9 @@ func Run(ctx context.Context, cfg Config, src Sources, changes []diff.Change) Re
 			add(Finding{c, NonRegistrySource, Medium, fmt.Sprintf(
 				"installed from %#q, not a registry: the publish-time, provenance and publisher checks cannot run", c.Package.Source)})
 			continue
+		case c.Package.Registry != "":
+			skip(c, "comes from %s, a registry lockrisk does not query", c.Package.Registry)
+			continue
 		case cfg.MaxLookups > 0 && len(lookups) >= cfg.MaxLookups:
 			skip(c, "over the lookup budget (--max-lookups %d)", cfg.MaxLookups)
 			continue
@@ -174,8 +182,13 @@ func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add a
 		}
 		add(Finding{c, FreshRelease, sev, fmt.Sprintf("published %s ago (%s)", humanAge(age), published.UTC().Format("2006-01-02 15:04 UTC"))})
 	}
-	if p.Ecosystem == lockfile.NPM {
+	switch p.Ecosystem {
+	case lockfile.NPM:
 		checkNPM(ctx, src, c, age, add, skip)
+	case lockfile.Crates:
+		checkCrate(ctx, src, c, add, skip)
+	case lockfile.PyPI:
+		checkPyPI(ctx, src, c, add, skip)
 	}
 }
 
@@ -283,11 +296,14 @@ func checkVulns(ctx context.Context, src Sources, cs []diff.Change, add addFunc,
 		if !c.Added() {
 			for _, v := range vulns[i] {
 				had[v.ID] = true
+				for _, a := range v.Aliases {
+					had[a] = true
+				}
 			}
 			i++
 		}
-		for _, v := range cur {
-			if had[v.ID] {
+		for _, v := range registry.Dedupe(cur) {
+			if had[v.ID] || slices.ContainsFunc(v.Aliases, func(a string) bool { return had[a] }) {
 				continue
 			}
 			sev, label := vulnSeverity(v.Severity)

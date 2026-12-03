@@ -6,11 +6,11 @@
 A pull-request check for dependency updates. When a change touches a lockfile, lockrisk looks
 up every package version it adds and flags the signs of a supply-chain attack: a version
 published hours ago, an install script that just appeared, provenance that went missing, a
-different publisher, a known advisory, or a dependency pulled from git instead of a
-registry.
+different publisher, a yanked release, a known advisory, or a dependency pulled from git
+instead of a registry.
 
-It reads only free, keyless public data (the npm registry, the Go module proxy, deps.dev and
-OSV), runs in your own CI, and has no third-party Go dependencies.
+It reads only free, keyless public data (the npm registry, the Go module proxy, the crates.io
+index, PyPI, deps.dev and OSV), runs in your own CI, and has no third-party Go dependencies.
 
 ```
 | Severity | Package | Change         | Signal             | Detail                                     |
@@ -58,6 +58,8 @@ Exit status: 0 when no finding reaches `--fail-on`, 1 when one does, and 2 on an
 - pnpm: `pnpm-lock.yaml`, lockfileVersion 5, 6 and 9
 - yarn: `yarn.lock`, classic (v1) and berry (v2+)
 - Go: `go.sum`. Modules listed only by their `go.mod` hash are skipped, because none of their code is built.
+- Rust: `Cargo.lock`
+- Python: `uv.lock` and `poetry.lock`
 
 ## Docs
 

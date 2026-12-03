@@ -25,6 +25,8 @@ type Endpoints struct {
 	GoProxy string // https://proxy.golang.org
 	DepsDev string // https://api.deps.dev
 	OSV     string // https://api.osv.dev
+	Crates  string // https://index.crates.io
+	PyPI    string // https://pypi.org
 }
 
 // DefaultEndpoints are the public services.
@@ -33,6 +35,8 @@ var DefaultEndpoints = Endpoints{
 	GoProxy: "https://proxy.golang.org",
 	DepsDev: "https://api.deps.dev",
 	OSV:     "https://api.osv.dev",
+	Crates:  "https://index.crates.io",
+	PyPI:    "https://pypi.org",
 }
 
 // Client reads every source.
@@ -80,11 +84,30 @@ func (c *Client) NPMVersion(ctx context.Context, name, version string) (NPMVersi
 	return v, nil
 }
 
-// PublishedAt returns when a version was published. Go uses the module proxy, which is
-// authoritative. npm uses deps.dev, falling back to the registry's full packument for
-// versions deps.dev has not ingested yet (the newest ones, which matter most).
+// PublishedAt returns when a version was published. Go, crates.io and PyPI use their
+// authoritative sources (module proxy, sparse index, JSON API). npm uses deps.dev, falling
+// back to the registry's full packument for versions deps.dev has not ingested yet (the
+// newest ones, which matter most). Old crates without an index pubtime use deps.dev.
 func (c *Client) PublishedAt(ctx context.Context, eco, name, version string) (time.Time, error) {
 	switch eco {
+	case "crates.io":
+		v, err := c.CrateVersion(ctx, name, version)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !v.Published.IsZero() {
+			return v.Published, nil
+		}
+		return c.depsDevPublished(ctx, "cargo", name, version)
+	case "PyPI":
+		v, err := c.PyPIVersion(ctx, name, version)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if v.Published.IsZero() {
+			return time.Time{}, ErrNotFound
+		}
+		return v.Published, nil
 	case "Go":
 		var info struct{ Time time.Time }
 		u := fmt.Sprintf("%s/%s/@v/%s.info", c.ep.GoProxy, goEscape(name), goEscape(version))
@@ -93,13 +116,8 @@ func (c *Client) PublishedAt(ctx context.Context, eco, name, version string) (ti
 		}
 		return info.Time, nil
 	case "npm":
-		var dd struct {
-			PublishedAt time.Time `json:"publishedAt"`
-		}
-		u := fmt.Sprintf("%s/v3/systems/npm/packages/%s/versions/%s", c.ep.DepsDev, url.PathEscape(name), url.PathEscape(version))
-		err := c.h.getJSON(ctx, u, &dd)
-		if err == nil && !dd.PublishedAt.IsZero() {
-			return dd.PublishedAt, nil
+		if t, err := c.depsDevPublished(ctx, "npm", name, version); err == nil {
+			return t, nil
 		}
 		var doc struct {
 			Time map[string]time.Time `json:"time"`
@@ -114,6 +132,20 @@ func (c *Client) PublishedAt(ctx context.Context, eco, name, version string) (ti
 		return t, nil
 	}
 	return time.Time{}, fmt.Errorf("unsupported ecosystem %q", eco)
+}
+
+func (c *Client) depsDevPublished(ctx context.Context, system, name, version string) (time.Time, error) {
+	var dd struct {
+		PublishedAt time.Time `json:"publishedAt"`
+	}
+	u := fmt.Sprintf("%s/v3/systems/%s/packages/%s/versions/%s", c.ep.DepsDev, system, url.PathEscape(name), url.PathEscape(version))
+	if err := c.h.getJSON(ctx, u, &dd); err != nil {
+		return time.Time{}, err
+	}
+	if dd.PublishedAt.IsZero() {
+		return time.Time{}, ErrNotFound
+	}
+	return dd.PublishedAt, nil
 }
 
 // npmName escapes a scoped name's slash: @scope/name -> @scope%2fname.

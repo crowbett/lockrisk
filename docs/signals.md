@@ -5,12 +5,13 @@ and they are the `signal` field in `--format json`.
 
 | Signal | Severity | Ecosystems | Source |
 |---|---|---|---|
-| `fresh-release` | high under 72 h (or under `--min-age`, if that is shorter); medium under `--min-age` | npm, Go | deps.dev, falling back to the npm packument; the Go module proxy |
-| `install-script` | high when added to or changed in an existing package; medium on a new package | npm | npm registry version document, falling back to the lockfile's `hasInstallScript` flag |
-| `provenance-dropped` | high | npm | npm registry `dist.attestations` |
+| `fresh-release` | high under 72 h (or under `--min-age`, if that is shorter); medium under `--min-age` | npm, Go, Cargo, PyPI | deps.dev, falling back to the npm packument; the Go module proxy; the crates.io sparse index; the PyPI JSON API |
+| `install-script` | npm: high when added to or changed in an existing package; medium on a new package. PyPI: medium when a version drops its wheels; low for a new sdist-only package | npm, PyPI | npm registry version document, falling back to the lockfile's `hasInstallScript` flag; PyPI file list |
+| `provenance-dropped` | high | npm, PyPI | npm registry `dist.attestations`; PyPI integrity API (PEP 740) |
 | `publisher-changed` | medium; low when the new version is over 90 days old | npm | npm registry `_npmUser` |
 | `known-vuln` | the advisory's own rating: critical or high → high, moderate → medium, low → low, unrated → medium | npm, Go | OSV |
-| `non-registry-source` | medium | npm | lockfile `resolved` field |
+| `non-registry-source` | medium | npm, Cargo, PyPI | the lockfile's `resolved`, `resolution` or `source` field |
+| `yanked` | high | Cargo, PyPI | crates.io sparse index `yanked`; PyPI `yanked` and `yanked_reason` |
 
 ## Why these
 
@@ -27,6 +28,13 @@ and they are the `signal` field in `--format json`.
   it replaces are reported, so an upgrade is not blamed for vulnerabilities it inherited.
 - **non-registry-source.** git and tarball URLs bypass the registry, so none of the other
   checks can run on them.
+- **yanked.** Authors yank a release they want nobody to install: a broken build, a
+  security bug, or a compromised upload. Locking one in is almost always a mistake.
+
+On PyPI, `install-script` means the version ships only a source distribution, so installing
+it runs its build backend (`setup.py`) on the machine. Advisories that alias one another
+(a GHSA, its PYSEC copy, the CVE) are reported once, under the GHSA ID when there is one.
+Packages from a private registry or mirror are listed under "checks could not run".
 
 ## What lockrisk does not claim
 

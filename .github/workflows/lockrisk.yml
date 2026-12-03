@@ -9,6 +9,9 @@ on:
       - "**/pnpm-lock.yaml"
       - "**/yarn.lock"
       - "**/go.sum"
+      - "**/Cargo.lock"
+      - "**/uv.lock"
+      - "**/poetry.lock"
 
 permissions:
   contents: read

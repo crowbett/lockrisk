@@ -20,6 +20,29 @@ type fake struct {
 	published map[string]time.Time
 	vulns     map[string][]registry.Vuln
 	vulnErr   error
+	crates    map[string]registry.CrateVersion
+	pypi      map[string]registry.PyPIVersion
+	prov      map[string]bool // name@version/file
+}
+
+func (f *fake) CrateVersion(_ context.Context, name, version string) (registry.CrateVersion, error) {
+	v, ok := f.crates[name+"@"+version]
+	if !ok {
+		return v, registry.ErrNotFound
+	}
+	return v, nil
+}
+
+func (f *fake) PyPIVersion(_ context.Context, name, version string) (registry.PyPIVersion, error) {
+	v, ok := f.pypi[name+"@"+version]
+	if !ok {
+		return v, registry.ErrNotFound
+	}
+	return v, nil
+}
+
+func (f *fake) PyPIProvenance(_ context.Context, name, version, file string) (bool, error) {
+	return f.prov[name+"@"+version+"/"+file], nil
 }
 
 func (f *fake) NPMVersion(_ context.Context, name, version string) (registry.NPMVersion, error) {
