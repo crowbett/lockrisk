@@ -65,6 +65,9 @@ func TestCompute(t *testing.T) {
 	if !res.Changes[3].Added() || res.Changes[0].Added() {
 		t.Fatal("Added() wrong")
 	}
+	if !res.Changes[2].Alongside || res.Changes[0].Alongside || res.Changes[1].Alongside {
+		t.Fatal("Alongside wrong: d@6.0.0 was added beside d@5.0.0, which stays")
+	}
 	if res.Changes[0].FromPackage.Version != "3.0.0" || res.Changes[0].Lockfile != "package-lock.json" {
 		t.Fatalf("FromPackage/Lockfile not carried: %+v", res.Changes[0])
 	}

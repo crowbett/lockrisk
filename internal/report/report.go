@@ -130,6 +130,9 @@ func change(c diff.Change) string {
 	if c.Added() {
 		return "new " + c.Package.Version
 	}
+	if c.Alongside {
+		return c.Package.Version + " (beside " + c.From + ")"
+	}
 	return c.From + " → " + c.Package.Version
 }
 
@@ -152,10 +155,12 @@ type jsonPkg struct {
 	From      string `json:"from,omitempty"`
 	To        string `json:"to"`
 	GraphOnly bool   `json:"graph_only,omitempty"`
+	// Alongside: from is still locked too; this version was added next to it.
+	Alongside bool `json:"alongside,omitempty"`
 }
 
 func pkg(c diff.Change) jsonPkg {
-	return jsonPkg{c.Lockfile, string(c.Package.Ecosystem), c.Package.Name, c.From, c.Package.Version, c.Package.GraphOnly}
+	return jsonPkg{c.Lockfile, string(c.Package.Ecosystem), c.Package.Name, c.From, c.Package.Version, c.Package.GraphOnly, c.Alongside}
 }
 
 // JSON writes the machine-readable form, untruncated.

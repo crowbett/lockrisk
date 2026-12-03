@@ -15,6 +15,9 @@ type Change struct {
 	From string
 	// FromPackage is the old lockfile's entry for From (zero when From is "").
 	FromPackage lockfile.Package
+	// Alongside is set when From is still in the new lockfile: the change adds another
+	// copy of the package next to it rather than replacing it.
+	Alongside bool
 }
 
 // Added reports whether the package is new to the lockfile.
@@ -50,12 +53,16 @@ func Compute(lockfilePath string, old, cur []lockfile.Package) Result {
 			inNew[n] = map[string]bool{}
 		}
 		inNew[n][p.Version] = true
+	}
+	for _, p := range cur {
+		n := name{p.Ecosystem, p.Name}
 		if _, had := oldBy[n][p.Version]; had {
 			continue
 		}
 		c := Change{Lockfile: lockfilePath, Package: p}
 		if from, ok := previous(oldBy[n], p.Version); ok {
 			c.From, c.FromPackage = from.Version, from
+			c.Alongside = inNew[n][from.Version]
 		}
 		res.Changes = append(res.Changes, c)
 	}
