@@ -27,6 +27,12 @@ type Package struct {
 	GraphOnly bool
 	// Source is set when the package does not come from a registry (git, tarball URL, file).
 	Source string
+	// Registry is set when the package comes from a registry other than the ecosystem's
+	// public one (a private index or mirror), which lockrisk does not query.
+	Registry string
+	// SdistOnly marks a Python package locked with a source distribution and no wheels:
+	// installing it runs its build backend.
+	SdistOnly bool
 }
 
 // ID is name@version.
@@ -38,6 +44,9 @@ var parsers = map[string]func([]byte) ([]Package, error){
 	"pnpm-lock.yaml":      parsePNPM,
 	"yarn.lock":           parseYarn,
 	"go.sum":              parseGoSum,
+	"Cargo.lock":          parseCargo,
+	"uv.lock":             parseUV,
+	"poetry.lock":         parsePoetry,
 }
 
 // Supported reports whether the file's base name is a lockfile this package can parse.
