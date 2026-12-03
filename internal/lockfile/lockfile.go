@@ -3,8 +3,8 @@ package lockfile
 
 import (
 	"fmt"
-	"path"
 	"sort"
+	"strings"
 )
 
 // Ecosystem names match OSV's ecosystem strings.
@@ -40,13 +40,19 @@ var parsers = map[string]func([]byte) ([]Package, error){
 
 // Supported reports whether the file's base name is a lockfile this package can parse.
 func Supported(p string) bool {
-	_, ok := parsers[path.Base(p)]
+	_, ok := parsers[base(p)]
 	return ok
+}
+
+// base is the file name for slash- or backslash-separated paths: git reports slashes,
+// Windows command lines use backslashes.
+func base(p string) string {
+	return p[strings.LastIndexAny(p, `/\`)+1:]
 }
 
 // Parse parses a lockfile, choosing the format from its base name.
 func Parse(p string, data []byte) ([]Package, error) {
-	parse, ok := parsers[path.Base(p)]
+	parse, ok := parsers[base(p)]
 	if !ok {
 		return nil, fmt.Errorf("%s: unsupported lockfile", p)
 	}
