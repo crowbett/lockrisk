@@ -22,6 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ./
+      - uses: crowbett/lockrisk@v0.1.0
         with:
           fail-on: high
