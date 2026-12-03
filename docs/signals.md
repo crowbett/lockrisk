@@ -1,0 +1,35 @@
+# Signals
+
+lockrisk checks each package version a change adds or updates. Signal names are stable,
+and they are the `signal` field in `--format json`.
+
+| Signal | Severity | Ecosystems | Source |
+|---|---|---|---|
+| `fresh-release` | high under 72 h (or under `--min-age`, if that is shorter); medium under `--min-age` | npm, Go | deps.dev, falling back to the npm packument; the Go module proxy |
+| `install-script` | high when added to or changed in an existing package; medium on a new package | npm | npm registry version document, falling back to the lockfile's `hasInstallScript` flag |
+| `provenance-dropped` | high | npm | npm registry `dist.attestations` |
+| `publisher-changed` | medium; low when the new version is over 90 days old | npm | npm registry `_npmUser` |
+| `known-vuln` | the advisory's own rating: critical or high → high, moderate → medium, low → low, unrated → medium | npm, Go | OSV |
+| `non-registry-source` | medium | npm | lockfile `resolved` field |
+
+## Why these
+
+- **fresh-release.** Malicious versions are usually reported and pulled within days, so waiting
+  out a short quarantine avoids most of them. That is the idea behind pnpm's `minimumReleaseAge`.
+- **install-script.** `preinstall`, `install` and `postinstall` run on every developer machine
+  and CI runner that installs the package. A script appearing in a patch release of a package
+  that never had one is the classic worm pattern.
+- **provenance-dropped.** A version built by a CI pipeline with npm provenance, followed by
+  one without it, often means someone published from a stolen token instead of the pipeline.
+- **publisher-changed.** Maintainers do change, but a new publisher on a fresh release is
+  worth a look. A change to "GitHub Actions" with provenance (npm trusted publishing) is not reported.
+- **known-vuln.** Only advisories that affect the new version and did not affect the version
+  it replaces are reported, so an upgrade is not blamed for vulnerabilities it inherited.
+- **non-registry-source.** git and tarball URLs bypass the registry, so none of the other
+  checks can run on them.
+
+## What lockrisk does not claim
+
+A clean report means none of these signals fired. It does not mean a package is safe.
+Every check that could not run (a private package, a registry outage, or the
+`--max-lookups` budget) is listed under "checks could not run", and the headline says so.
