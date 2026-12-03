@@ -40,9 +40,13 @@ jobs:
 The action posts one comment per pull request and updates it on later pushes. The report also
 goes to the job summary. On fork pull requests the token is read-only, so you only get the summary.
 At a release tag the action downloads that release's binary and checks its SHA-256 checksum;
-at a branch or commit it builds from source.
+at a branch or commit it builds from source. Inputs (`fail-on`, `min-age`, `comment`, `base`,
+`github-token`) and outputs (`report`, `exit-code`) are documented in [action.yml](action.yml).
 
 ## CLI
+
+Install with Go, or download a binary from the [releases](https://github.com/crowbett/lockrisk/releases)
+(each has `checksums.txt` and a build attestation: `gh attestation verify FILE --repo crowbett/lockrisk`).
 
 ```sh
 go install github.com/crowbett/lockrisk/cmd/lockrisk@latest
