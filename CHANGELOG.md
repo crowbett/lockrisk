@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1 (2026-12-03)
+
+- A version added next to one that stays locked now reads "3.0.0 (beside 4.0.0)", not as a downgrade; JSON gains `"alongside": true`.
+- Release binaries carry GitHub build provenance attestations (`gh attestation verify`).
+- Security policy with private vulnerability reporting.
+
 ## v0.1.0 (2026-12-03)
 
 First release.
