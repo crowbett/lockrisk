@@ -39,7 +39,7 @@ Usage:
 
 With --base, lockrisk compares every supported lockfile that changed between the merge
 base of REF and --head (default: the working tree). Naming lockfiles limits it to those.
-Supported: package-lock.json, npm-shrinkwrap.json (lockfileVersion 2 and 3), go.sum.
+Supported: package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, go.sum.
 
 Exit status: 0 no finding at or above --fail-on, 1 at least one, 2 usage or runtime error.
 

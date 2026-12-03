@@ -29,8 +29,6 @@ func parseNPM(data []byte) ([]Package, error) {
 	if l.LockfileVersion < 2 || l.Packages == nil {
 		return nil, fmt.Errorf("lockfileVersion %d is not supported: regenerate it with npm 7 or later (lockfileVersion 2 or 3)", l.LockfileVersion)
 	}
-	type key struct{ name, version string }
-	byKey := map[key]int{}
 	var out []Package
 	for k, e := range l.Packages {
 		i := strings.LastIndex(k, "node_modules/")
@@ -45,22 +43,14 @@ func parseNPM(data []byte) ([]Package, error) {
 		if e.Resolved != "" && !isRegistryTarball(e.Resolved) {
 			p.Source = e.Resolved
 		}
-		kk := key{name, e.Version}
-		if j, ok := byKey[kk]; ok { // the same version nested in several places
-			out[j].InstallScript = out[j].InstallScript || p.InstallScript
-			if out[j].Source == "" {
-				out[j].Source = p.Source
-			}
-			continue
-		}
-		byKey[kk] = len(out)
 		out = append(out, p)
 	}
-	return out, nil
+	return dedupe(out), nil
 }
 
 // isRegistryTarball matches registry tarball URLs (https://host/.../-/name-1.0.0.tgz),
 // including private registries that mirror the npm layout.
 func isRegistryTarball(u string) bool {
+	u, _, _ = strings.Cut(u, "#") // yarn appends #sha1
 	return strings.HasPrefix(u, "https://") && strings.Contains(u, "/-/") && strings.HasSuffix(u, ".tgz")
 }

@@ -35,6 +35,8 @@ func (p Package) ID() string { return p.Name + "@" + p.Version }
 var parsers = map[string]func([]byte) ([]Package, error){
 	"package-lock.json":   parseNPM,
 	"npm-shrinkwrap.json": parseNPM,
+	"pnpm-lock.yaml":      parsePNPM,
+	"yarn.lock":           parseYarn,
 	"go.sum":              parseGoSum,
 }
 
@@ -48,6 +50,30 @@ func Supported(p string) bool {
 // Windows command lines use backslashes.
 func base(p string) string {
 	return p[strings.LastIndexAny(p, `/\`)+1:]
+}
+
+// dedupe merges entries for the same package version (nested copies in npm, peer variants
+// in pnpm), keeping any install-script flag and non-registry source.
+func dedupe(pkgs []Package) []Package {
+	type key struct {
+		eco           Ecosystem
+		name, version string
+	}
+	at := map[key]int{}
+	var out []Package
+	for _, p := range pkgs {
+		k := key{p.Ecosystem, p.Name, p.Version}
+		if j, ok := at[k]; ok {
+			out[j].InstallScript = out[j].InstallScript || p.InstallScript
+			if out[j].Source == "" {
+				out[j].Source = p.Source
+			}
+			continue
+		}
+		at[k] = len(out)
+		out = append(out, p)
+	}
+	return out
 }
 
 // Parse parses a lockfile, choosing the format from its base name.

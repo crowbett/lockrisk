@@ -55,6 +55,8 @@ Exit status: 0 when no finding reaches `--fail-on`, 1 when one does, and 2 on an
 ## Supported lockfiles
 
 - npm: `package-lock.json` and `npm-shrinkwrap.json`, lockfileVersion 2 and 3
+- pnpm: `pnpm-lock.yaml`, lockfileVersion 5, 6 and 9
+- yarn: `yarn.lock`, classic (v1) and berry (v2+)
 - Go: `go.sum`. Modules listed only by their `go.mod` hash are skipped, because none of their code is built.
 
 ## Docs

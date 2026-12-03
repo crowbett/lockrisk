@@ -93,7 +93,7 @@ func TestParseGoSumMalformed(t *testing.T) {
 func TestSupported(t *testing.T) {
 	for p, want := range map[string]bool{
 		"package-lock.json": true, "a/b/npm-shrinkwrap.json": true, "go.sum": true,
-		"go.mod": false, "yarn.lock": false, "package.json": false,
+		"yarn.lock": true, "pnpm-lock.yaml": true, "go.mod": false, "package.json": false, "bun.lockb": false,
 		`C:\work\package-lock.json`: true, `dir\go.sum`: true,
 	} {
 		if Supported(p) != want {
