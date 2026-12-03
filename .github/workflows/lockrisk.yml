@@ -1,0 +1,22 @@
+# Dogfood: run the action from this checkout on every pull request that touches a lockfile.
+name: lockrisk
+
+on:
+  pull_request:
+    paths:
+      - "**/package-lock.json"
+      - "**/npm-shrinkwrap.json"
+      - "**/go.sum"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  lockrisk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          fail-on: high
