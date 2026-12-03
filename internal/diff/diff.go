@@ -43,7 +43,7 @@ func Compute(lockfilePath string, old, cur []lockfile.Package) Result {
 		if oldBy[n] == nil {
 			oldBy[n] = map[string]lockfile.Package{}
 		}
-		oldBy[n][p.Version] = p
+		oldBy[n][ident(p)] = p
 	}
 	var res Result
 	inNew := map[name]map[string]bool{}
@@ -52,17 +52,17 @@ func Compute(lockfilePath string, old, cur []lockfile.Package) Result {
 		if inNew[n] == nil {
 			inNew[n] = map[string]bool{}
 		}
-		inNew[n][p.Version] = true
+		inNew[n][ident(p)] = true
 	}
 	for _, p := range cur {
 		n := name{p.Ecosystem, p.Name}
-		if _, had := oldBy[n][p.Version]; had {
+		if _, had := oldBy[n][ident(p)]; had {
 			continue
 		}
 		c := Change{Lockfile: lockfilePath, Package: p}
 		if from, ok := previous(oldBy[n], p.Version); ok {
 			c.From, c.FromPackage = from.Version, from
-			c.Alongside = inNew[n][from.Version]
+			c.Alongside = inNew[n][ident(from)]
 		}
 		res.Changes = append(res.Changes, c)
 	}
@@ -83,14 +83,21 @@ func Compute(lockfilePath string, old, cur []lockfile.Package) Result {
 	return res
 }
 
+// ident tells copies of one version apart by where they come from.
+func ident(p lockfile.Package) string {
+	return p.Version + "\x00" + p.Source + "\x00" + p.Registry
+}
+
 func previous(old map[string]lockfile.Package, v string) (lockfile.Package, bool) {
 	var below, lowest lockfile.Package
 	var haveBelow, haveLowest bool
-	for ov, p := range old {
-		if Compare(ov, v) < 0 && (!haveBelow || Compare(ov, below.Version) > 0) {
+	for _, p := range old {
+		ov := p.Version
+		// Ties between copies of one version break on origin, so the choice is stable.
+		if Compare(ov, v) < 0 && (!haveBelow || Compare(ov, below.Version) > 0 || (ov == below.Version && ident(p) < ident(below))) {
 			below, haveBelow = p, true
 		}
-		if !haveLowest || Compare(ov, lowest.Version) < 0 {
+		if !haveLowest || Compare(ov, lowest.Version) < 0 || (ov == lowest.Version && ident(p) < ident(lowest)) {
 			lowest, haveLowest = p, true
 		}
 	}

@@ -267,3 +267,34 @@ func TestFirstSentence(t *testing.T) {
 func sameVuln(a, b Vuln) bool {
 	return a.ID == b.ID && a.Summary == b.Summary && a.Severity == b.Severity
 }
+
+func TestInformationalAndFailedGETsCached(t *testing.T) {
+	var calls atomic.Int32
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/osv/v1/querybatch":
+			w.Write([]byte(`{"results":[{"vulns":[{"id":"RUSTSEC-2024-0436"}]}]}`))
+		case "/osv/v1/vulns/RUSTSEC-2024-0436":
+			w.Write([]byte(`{"id":"RUSTSEC-2024-0436","summary":" paste - no longer maintained","affected":[{"database_specific":{"informational":"unmaintained"}}]}`))
+		default:
+			calls.Add(1)
+			http.NotFound(w, r)
+		}
+	}))
+	ctx := context.Background()
+	got, err := c.Vulns(ctx, []Query{{Ecosystem: "crates.io", Name: "paste", Version: "1.0.15"}})
+	if err != nil || len(got) != 1 || len(got[0]) != 1 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if v := got[0][0]; v.Informational != "unmaintained" || v.Summary != "paste - no longer maintained" {
+		t.Errorf("got %+v", v)
+	}
+	for range 2 {
+		if _, err := c.CrateVersion(ctx, "ghost", "0.1.0"); !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Errorf("a failed GET was fetched %d times", calls.Load())
+	}
+}

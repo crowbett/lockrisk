@@ -22,6 +22,9 @@ type Vuln struct {
 	Severity string
 	// Aliases are other IDs for the same issue (CVE, GHSA, PYSEC...).
 	Aliases []string
+	// Informational is RustSec's kind for a notice that is not a vulnerability
+	// (unmaintained, unsound, notice), or "".
+	Informational string
 }
 
 // osvBatch is OSV's documented maximum queries per querybatch call.
@@ -142,6 +145,11 @@ func (c *Client) vulnDetails(ctx context.Context, ids [][]string) (map[string]Vu
 				DatabaseSpecific struct {
 					Severity string `json:"severity"`
 				} `json:"database_specific"`
+				Affected []struct {
+					DatabaseSpecific struct {
+						Informational string `json:"informational"`
+					} `json:"database_specific"`
+				} `json:"affected"`
 			}
 			err := c.h.getJSON(ctx, c.ep.OSV+"/v1/vulns/"+id, &doc)
 			mu.Lock()
@@ -156,7 +164,13 @@ func (c *Client) vulnDetails(ctx context.Context, ids [][]string) (map[string]Vu
 			if summary == "" {
 				summary = firstSentence(doc.Details)
 			}
-			uniq[id] = Vuln{ID: id, Summary: summary, Severity: strings.ToUpper(doc.DatabaseSpecific.Severity), Aliases: doc.Aliases}
+			v := Vuln{ID: id, Summary: summary, Severity: strings.ToUpper(doc.DatabaseSpecific.Severity), Aliases: doc.Aliases}
+			for _, a := range doc.Affected {
+				if a.DatabaseSpecific.Informational != "" {
+					v.Informational = a.DatabaseSpecific.Informational
+				}
+			}
+			uniq[id] = v
 		}()
 	}
 	wg.Wait()

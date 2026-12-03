@@ -19,6 +19,7 @@ func tomlPackages(data []byte) ([]map[string]string, error) {
 		prefix string // sub-table prefix inside the current package
 		depth  int    // open [ brackets of a multi-line array value
 	)
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // a BOM from a Windows editor
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for n := 1; sc.Scan(); n++ {

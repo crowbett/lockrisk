@@ -9,9 +9,10 @@ and they are the `signal` field in `--format json`.
 | `install-script` | npm: high when added to or changed in an existing package; medium on a new package. PyPI: medium when a version drops its wheels; low for a new sdist-only package | npm, PyPI | npm registry version document, falling back to the lockfile's `hasInstallScript` flag; PyPI file list |
 | `provenance-dropped` | high | npm, PyPI | npm registry `dist.attestations`; PyPI integrity API (PEP 740) |
 | `publisher-changed` | medium; low when the new version is over 90 days old | npm | npm registry `_npmUser` |
-| `known-vuln` | the advisory's own rating: critical or high → high, moderate → medium, low → low, unrated → medium | npm, Go, Cargo, PyPI | OSV |
+| `known-vuln` | the advisory's own rating: critical or high → high, moderate → medium, low → low, unrated → medium; RustSec informational notices (unmaintained, unsound) → low | npm, Go, Cargo, PyPI | OSV |
 | `non-registry-source` | medium | npm, Cargo, PyPI | the lockfile's `resolved`, `resolution` or `source` field |
 | `typosquat` | medium; low when the version is over a year old | npm, Cargo, PyPI | embedded lists of the most-used names (see `internal/popular`) |
+| `registry-changed` | high | Cargo, PyPI | the lockfile's registry: the old version came from a private index, the new one from the public registry |
 | `yanked` | high | Cargo, PyPI | crates.io sparse index `yanked`; PyPI `yanked` and `yanked_reason` |
 
 ## Why these
@@ -35,6 +36,8 @@ and they are the `signal` field in `--format json`.
   under five characters and names in the same npm scope are not compared. Measured on
   real packages ranked just below the lists' cutoff, about 0.3% (npm) to 0.6% (PyPI) of
   legitimate names match, and those are mostly old, so a version over a year old is low.
+- **registry-changed.** An internal package that starts resolving from the public registry is
+  the dependency-confusion attack: someone published a public package under your private name.
 - **yanked.** Authors yank a release they want nobody to install: a broken build, a
   security bug, or a compromised upload. Locking one in is almost always a mistake.
 

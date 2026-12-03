@@ -64,19 +64,19 @@ func base(p string) string {
 // dedupe merges entries for the same package version (nested copies in npm, peer variants
 // in pnpm), keeping any install-script flag and non-registry source.
 func dedupe(pkgs []Package) []Package {
+	// Copies from different places (crates.io and a git repository, say) stay separate:
+	// each is checked on its own terms.
 	type key struct {
-		eco           Ecosystem
-		name, version string
+		eco                             Ecosystem
+		name, version, source, registry string
 	}
 	at := map[key]int{}
 	var out []Package
 	for _, p := range pkgs {
-		k := key{p.Ecosystem, p.Name, p.Version}
+		k := key{p.Ecosystem, p.Name, p.Version, p.Source, p.Registry}
 		if j, ok := at[k]; ok {
 			out[j].InstallScript = out[j].InstallScript || p.InstallScript
-			if out[j].Source == "" {
-				out[j].Source = p.Source
-			}
+			out[j].SdistOnly = out[j].SdistOnly || p.SdistOnly
 			continue
 		}
 		at[k] = len(out)

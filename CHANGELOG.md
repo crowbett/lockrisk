@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.2 (2026-12-03)
+
+- `registry-changed` signal: a Cargo or Python package that moves from a private index to the public registry (dependency confusion).
+- RustSec informational notices (unmaintained, unsound) are rated low, not medium.
+- Copies of one version from different places (crates.io and git) are checked separately; before, the git copy hid the registry copy's checks.
+- A package version with many advisories gets one row listing them, critical first; JSON keeps every finding.
+- The action uses the release binary on Windows runners too (it built from source there).
+- A failed lookup is retried once per run and reported once. Lockfiles with a UTF-8 BOM parse.
+
 ## v0.1.1 (2026-12-03)
 
 - A version added next to one that stays locked now reads "3.0.0 (beside 4.0.0)", not as a downgrade; JSON gains `"alongside": true`.

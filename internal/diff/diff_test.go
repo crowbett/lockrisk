@@ -72,3 +72,17 @@ func TestCompute(t *testing.T) {
 		t.Fatalf("FromPackage/Lockfile not carried: %+v", res.Changes[0])
 	}
 }
+
+func TestComputeKeepsOriginsApart(t *testing.T) {
+	reg := lockfile.Package{Ecosystem: lockfile.Crates, Name: "foo", Version: "1.0.0"}
+	git := reg
+	git.Source = "git+https://github.com/x/foo#abc"
+	res := Compute("Cargo.lock", []lockfile.Package{reg}, []lockfile.Package{reg, git})
+	if len(res.Changes) != 1 || res.Changes[0].Package.Source != git.Source || !res.Changes[0].Alongside || res.Removed != 0 {
+		t.Fatalf("got %+v", res)
+	}
+	res = Compute("Cargo.lock", []lockfile.Package{reg, git}, []lockfile.Package{reg})
+	if len(res.Changes) != 0 || res.Removed != 1 {
+		t.Fatalf("dropping the git copy: %+v", res)
+	}
+}

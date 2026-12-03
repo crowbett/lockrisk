@@ -8,10 +8,14 @@ import (
 	"github.com/crowbett/lockrisk/internal/registry"
 )
 
-func checkCrate(ctx context.Context, src Sources, c diff.Change, add addFunc, skip skipFunc) {
+// pubFailed: the publish-time lookup, which reads the same document, already failed and
+// was recorded, so a second failure here adds no row.
+func checkCrate(ctx context.Context, src Sources, c diff.Change, pubFailed bool, add addFunc, skip skipFunc) {
 	v, err := src.CrateVersion(ctx, c.Package.Name, c.Package.Version)
 	if err != nil {
-		skip(c, "crates.io index: %s", reason(err))
+		if !pubFailed {
+			skip(c, "crates.io index: %s", reason(err))
+		}
 		return
 	}
 	if v.Yanked {
@@ -19,11 +23,13 @@ func checkCrate(ctx context.Context, src Sources, c diff.Change, add addFunc, sk
 	}
 }
 
-func checkPyPI(ctx context.Context, src Sources, c diff.Change, add addFunc, skip skipFunc) {
+func checkPyPI(ctx context.Context, src Sources, c diff.Change, pubFailed bool, add addFunc, skip skipFunc) {
 	p := c.Package
 	cur, err := src.PyPIVersion(ctx, p.Name, p.Version)
 	if err != nil {
-		skip(c, "PyPI metadata: %s", reason(err))
+		if !pubFailed {
+			skip(c, "PyPI metadata: %s", reason(err))
+		}
 		if p.SdistOnly && (c.Added() || !c.FromPackage.SdistOnly) {
 			add(Finding{c, InstallScript, sdistSeverity(c), "only a source distribution (from the lockfile): installing it runs its build backend"})
 		}

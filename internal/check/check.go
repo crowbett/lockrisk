@@ -58,6 +58,7 @@ const (
 	NonRegistrySource = "non-registry-source"
 	Yanked            = "yanked"
 	Typosquat         = "typosquat"
+	RegistryChanged   = "registry-changed"
 )
 
 // Finding is one risk signal on one change.
@@ -174,9 +175,13 @@ type skipFunc func(diff.Change, string, ...any)
 
 func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add addFunc, skip skipFunc) {
 	p := c.Package
+	if !c.Added() && c.FromPackage.Registry != "" && p.Registry == "" && p.Source == "" {
+		add(Finding{c, RegistryChanged, High, fmt.Sprintf("%s came from %s; %s comes from the public registry. If the name is yours, a public package with the same name may have taken its place (dependency confusion)", c.From, c.FromPackage.Registry, p.Version)})
+	}
 	age := time.Duration(-1) // unknown
-	if published, err := src.PublishedAt(ctx, string(p.Ecosystem), p.Name, p.Version); err != nil {
-		skip(c, "publish time: %s", reason(err))
+	published, pubErr := src.PublishedAt(ctx, string(p.Ecosystem), p.Name, p.Version)
+	if pubErr != nil {
+		skip(c, "publish time: %s", reason(pubErr))
 	} else if age = cfg.Now.Sub(published); age < cfg.MinAge {
 		sev := Medium
 		if age < min(cfg.MinAge, freshHigh) {
@@ -191,9 +196,9 @@ func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add a
 	case lockfile.NPM:
 		checkNPM(ctx, src, c, age, add, skip)
 	case lockfile.Crates:
-		checkCrate(ctx, src, c, add, skip)
+		checkCrate(ctx, src, c, pubErr != nil, add, skip)
 	case lockfile.PyPI:
-		checkPyPI(ctx, src, c, add, skip)
+		checkPyPI(ctx, src, c, pubErr != nil, add, skip)
 	}
 }
 
@@ -335,18 +340,21 @@ func checkVulns(ctx context.Context, src Sources, cs []diff.Change, add addFunc,
 			if had[v.ID] || slices.ContainsFunc(v.Aliases, func(a string) bool { return had[a] }) {
 				continue
 			}
-			sev, label := vulnSeverity(v.Severity)
+			sev, label := vulnSeverity(v)
 			add(Finding{c, KnownVuln, sev, fmt.Sprintf("[%s](https://osv.dev/vulnerability/%s) (%s): %s", v.ID, v.ID, label, v.Summary)})
 		}
 	}
 }
 
-func vulnSeverity(s string) (Severity, string) {
-	switch s {
+func vulnSeverity(v registry.Vuln) (Severity, string) {
+	if v.Informational != "" { // RustSec: unmaintained, unsound, notice
+		return Low, "informational: " + v.Informational
+	}
+	switch v.Severity {
 	case "CRITICAL", "HIGH":
-		return High, strings.ToLower(s)
+		return High, strings.ToLower(v.Severity)
 	case "MODERATE", "MEDIUM":
-		return Medium, strings.ToLower(s)
+		return Medium, strings.ToLower(v.Severity)
 	case "LOW":
 		return Low, "low"
 	}

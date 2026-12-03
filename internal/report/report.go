@@ -218,7 +218,7 @@ func (r Report) JSON(w io.Writer) error {
 const maxVulnRows = 3
 
 // advisoryLink matches the "[ID](url) (rating)" start of a known-vuln detail.
-var advisoryLink = regexp.MustCompile(`^(\[[^\]]+\]\([^)]+\)) \(([a-z]+)\)`)
+var advisoryLink = regexp.MustCompile(`^(\[[^\]]+\]\([^)]+\)) \(([a-z][a-z: -]*)\)`)
 
 // rows merges a package version's known-vuln findings into one row when there are more
 // than maxVulnRows of them, listing advisories by rating (critical first). Findings are
@@ -239,7 +239,7 @@ func rows(fs []check.Finding) []check.Finding {
 		a := advisory{rank: len(ratings), link: f.Detail}
 		if m := advisoryLink.FindStringSubmatch(f.Detail); m != nil {
 			a.link = m[1] + " (" + m[2] + ")"
-			if r := slices.Index(ratings, m[2]); r >= 0 {
+			if r := slices.IndexFunc(ratings, func(r string) bool { return strings.HasPrefix(m[2], r) }); r >= 0 {
 				a.rank = r
 			}
 		}
@@ -270,4 +270,4 @@ func rows(fs []check.Finding) []check.Finding {
 }
 
 // ratings orders advisory ratings as known-vuln details label them, worst first.
-var ratings = []string{"critical", "high", "moderate", "medium", "low", "unrated"}
+var ratings = []string{"critical", "high", "moderate", "medium", "low", "unrated", "informational"}

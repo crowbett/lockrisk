@@ -28,8 +28,9 @@ type httpClient struct {
 	retries   int
 	backoff   time.Duration
 
-	mu    sync.Mutex
-	cache map[string][]byte // GET bodies by URL, for one run
+	mu     sync.Mutex
+	cache  map[string][]byte // GET bodies by URL, for one run
+	failed map[string]error  // GETs that failed after retries, so they are not retried again
 }
 
 // maxCached bounds the bodies kept in the cache; large npm packuments are not kept.
@@ -59,12 +60,21 @@ func (h *httpClient) getJSON(ctx context.Context, url string, v any) error {
 func (h *httpClient) get(ctx context.Context, url string) ([]byte, error) {
 	h.mu.Lock()
 	data, ok := h.cache[url]
+	err := h.failed[url]
 	h.mu.Unlock()
-	if ok {
-		return data, nil
+	if ok || err != nil {
+		return data, err
 	}
-	data, err := h.do(ctx, http.MethodGet, url, nil)
+	data, err = h.do(ctx, http.MethodGet, url, nil)
 	if err != nil {
+		if ctx.Err() == nil {
+			h.mu.Lock()
+			if h.failed == nil {
+				h.failed = map[string]error{}
+			}
+			h.failed[url] = err
+			h.mu.Unlock()
+		}
 		return nil, err
 	}
 	if len(data) <= maxCached {

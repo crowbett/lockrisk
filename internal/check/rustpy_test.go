@@ -100,3 +100,33 @@ func TestTyposquat(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryChangedInformationalAndOneGapRow(t *testing.T) {
+	src := &fake{
+		published: map[string]time.Time{"internal-tool@3.1.0": old(), "paste@1.0.15": old()},
+		pypi:      map[string]registry.PyPIVersion{"internal-tool@3.1.0": {HasWheel: true}},
+		crates:    map[string]registry.CrateVersion{"paste@1.0.15": {}},
+		vulns: map[string][]registry.Vuln{
+			"paste@1.0.15": {{ID: "RUSTSEC-2024-0436", Summary: "paste - no longer maintained", Informational: "unmaintained"}},
+		},
+	}
+	moved := change(lockfile.PyPI, "internal-tool", "3.0.0", "3.1.0")
+	moved.FromPackage.Registry = "https://pypi.corp.example/simple"
+	res := Run(context.Background(), cfg(), src, []diff.Change{
+		moved,
+		change(lockfile.Crates, "paste", "", "1.0.15"),
+		change(lockfile.Crates, "ghost", "", "0.1.0"), // not in the index at all
+	})
+	got := summary(res)
+	for _, want := range []string{
+		"high registry-changed internal-tool@3.1.0: 3.0.0 came from https://pypi.corp.example/simple; 3.1.0 comes from the public registry",
+		"low known-vuln paste@1.0.15: [RUSTSEC-2024-0436](https://osv.dev/vulnerability/RUSTSEC-2024-0436) (informational: unmaintained): paste - no longer maintained",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if n := strings.Count(got, "unchecked ghost@0.1.0"); n != 1 {
+		t.Errorf("ghost has %d unchecked rows, want 1:\n%s", n, got)
+	}
+}
