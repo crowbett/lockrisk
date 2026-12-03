@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: crowbett/lockrisk@main
+      - uses: crowbett/lockrisk@v0.1.0
         with:
           fail-on: high # high | medium | low | none
           min-age: 7d
@@ -39,6 +39,8 @@ jobs:
 
 The action posts one comment per pull request and updates it on later pushes. The report also
 goes to the job summary. On fork pull requests the token is read-only, so you only get the summary.
+At a release tag the action downloads that release's binary and checks its SHA-256 checksum;
+at a branch or commit it builds from source.
 
 ## CLI
 

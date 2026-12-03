@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0 (2026-12-03)
 
 - Release binaries for Linux, macOS and Windows (amd64, arm64) with SHA-256 checksums. At a release tag the action downloads and verifies the binary instead of building from source.
 - Rust (`Cargo.lock`) and Python (`uv.lock`, `poetry.lock`), read from the crates.io sparse index and PyPI.
