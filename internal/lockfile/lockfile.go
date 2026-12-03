@@ -1,0 +1,64 @@
+// Package lockfile parses dependency lockfiles into a flat list of resolved packages.
+package lockfile
+
+import (
+	"fmt"
+	"path"
+	"sort"
+)
+
+// Ecosystem names match OSV's ecosystem strings.
+type Ecosystem string
+
+const (
+	NPM Ecosystem = "npm"
+	Go  Ecosystem = "Go"
+)
+
+// Package is one resolved package version in a lockfile.
+type Package struct {
+	Ecosystem Ecosystem
+	Name      string
+	Version   string
+	// InstallScript is npm's hasInstallScript flag as recorded in the lockfile.
+	InstallScript bool
+	// GraphOnly marks a Go module whose go.sum lists only its go.mod hash: it is in the
+	// module graph, but none of its code is built.
+	GraphOnly bool
+	// Source is set when the package does not come from a registry (git, tarball URL, file).
+	Source string
+}
+
+// ID is name@version.
+func (p Package) ID() string { return p.Name + "@" + p.Version }
+
+var parsers = map[string]func([]byte) ([]Package, error){
+	"package-lock.json":   parseNPM,
+	"npm-shrinkwrap.json": parseNPM,
+	"go.sum":              parseGoSum,
+}
+
+// Supported reports whether the file's base name is a lockfile this package can parse.
+func Supported(p string) bool {
+	_, ok := parsers[path.Base(p)]
+	return ok
+}
+
+// Parse parses a lockfile, choosing the format from its base name.
+func Parse(p string, data []byte) ([]Package, error) {
+	parse, ok := parsers[path.Base(p)]
+	if !ok {
+		return nil, fmt.Errorf("%s: unsupported lockfile", p)
+	}
+	pkgs, err := parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
+	sort.Slice(pkgs, func(i, j int) bool {
+		if pkgs[i].Name != pkgs[j].Name {
+			return pkgs[i].Name < pkgs[j].Name
+		}
+		return pkgs[i].Version < pkgs[j].Version
+	})
+	return pkgs, nil
+}
