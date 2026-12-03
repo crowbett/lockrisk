@@ -1,0 +1,7 @@
+# lockrisk has no Go dependencies; keep the workflow actions current.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
