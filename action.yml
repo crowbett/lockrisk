@@ -1,0 +1,92 @@
+name: lockrisk
+description: Flag supply-chain risk signals in the dependency versions a pull request adds to its lockfiles.
+author: crowbett
+branding:
+  icon: shield
+  color: orange
+
+inputs:
+  fail-on:
+    description: Fail the check when a finding is at least this severity (high, medium, low or none).
+    default: high
+  min-age:
+    description: Flag versions published less than this long ago (e.g. 7d, 36h).
+    default: 7d
+  comment:
+    description: Post the report as one pull request comment, updated in place on later pushes.
+    default: "true"
+  base:
+    description: Git ref to compare against. Defaults to the pull request's base commit.
+    default: ""
+  github-token:
+    description: Token used to post the comment. Needs pull-requests write permission.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path to the Markdown report.
+    value: ${{ steps.run.outputs.report }}
+  exit-code:
+    description: "lockrisk's exit status: 0 clean, 1 findings at or above fail-on, 2 error."
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
+    - name: Build lockrisk
+      shell: bash
+      run: go build -C "$GITHUB_ACTION_PATH" -trimpath -o "$RUNNER_TEMP/lockrisk" ./cmd/lockrisk
+
+    - name: Check lockfiles
+      id: run
+      shell: bash
+      env:
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_AGE: ${{ inputs.min-age }}
+      run: |
+        if [ -z "$BASE" ]; then
+          echo "::error::lockrisk needs a pull_request event or the base input"
+          exit 2
+        fi
+        git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE"
+        report="$RUNNER_TEMP/lockrisk.md"
+        set +e
+        "$RUNNER_TEMP/lockrisk" --base "$BASE" --fail-on "$FAIL_ON" --min-age "$MIN_AGE" --out "$report"
+        code=$?
+        set -e
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -s "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number && steps.run.outputs.exit-code != '2'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        REPORT: ${{ steps.run.outputs.report }}
+      run: |
+        ids=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq '.[] | select(.body | startswith("<!-- lockrisk -->")) | .id') || ids=""
+        id=${ids%%$'\n'*}
+        body=$(cat "$REPORT")
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -f "body=$body" > /dev/null \
+            || echo "::warning::lockrisk could not update its comment (fork pull requests get a read-only token)"
+        elif ! grep -q "No supported lockfile changed." "$REPORT"; then
+          gh api "repos/$REPO/issues/$PR/comments" -f "body=$body" > /dev/null \
+            || echo "::warning::lockrisk could not comment (fork pull requests get a read-only token)"
+        fi
+
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit-code }}
+      run: exit "$CODE"
