@@ -11,6 +11,7 @@ and they are the `signal` field in `--format json`.
 | `publisher-changed` | medium; low when the new version is over 90 days old | npm | npm registry `_npmUser` |
 | `known-vuln` | the advisory's own rating: critical or high → high, moderate → medium, low → low, unrated → medium | npm, Go | OSV |
 | `non-registry-source` | medium | npm, Cargo, PyPI | the lockfile's `resolved`, `resolution` or `source` field |
+| `typosquat` | medium; low when the version is over a year old | npm, Cargo, PyPI | embedded lists of the most-used names (see `internal/popular`) |
 | `yanked` | high | Cargo, PyPI | crates.io sparse index `yanked`; PyPI `yanked` and `yanked_reason` |
 
 ## Why these
@@ -28,6 +29,12 @@ and they are the `signal` field in `--format json`.
   it replaces are reported, so an upgrade is not blamed for vulnerabilities it inherited.
 - **non-registry-source.** git and tarball URLs bypass the registry, so none of the other
   checks can run on them.
+- **typosquat.** A dependency new to the lockfile whose name is one edit (an insertion,
+  deletion, substitution or swap of adjacent letters) or a separator change away from one of
+  the 1000 most-used names in its ecosystem: `exppress`, `reqeusts`, `react_dom`. Names
+  under five characters and names in the same npm scope are not compared. Measured on
+  real packages ranked just below the lists' cutoff, about 0.3% (npm) to 0.6% (PyPI) of
+  legitimate names match, and those are mostly old, so a version over a year old is low.
 - **yanked.** Authors yank a release they want nobody to install: a broken build, a
   security bug, or a compromised upload. Locking one in is almost always a mistake.
 

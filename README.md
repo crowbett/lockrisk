@@ -6,8 +6,8 @@
 A pull-request check for dependency updates. When a change touches a lockfile, lockrisk looks
 up every package version it adds and flags the signs of a supply-chain attack: a version
 published hours ago, an install script that just appeared, provenance that went missing, a
-different publisher, a yanked release, a known advisory, or a dependency pulled from git
-instead of a registry.
+different publisher, a name one typo away from a popular package, a yanked release, a known
+advisory, or a dependency pulled from git instead of a registry.
 
 It reads only free, keyless public data (the npm registry, the Go module proxy, the crates.io
 index, PyPI, deps.dev and OSV), runs in your own CI, and has no third-party Go dependencies.

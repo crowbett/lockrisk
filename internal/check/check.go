@@ -13,6 +13,7 @@ import (
 
 	"github.com/crowbett/lockrisk/internal/diff"
 	"github.com/crowbett/lockrisk/internal/lockfile"
+	"github.com/crowbett/lockrisk/internal/popular"
 	"github.com/crowbett/lockrisk/internal/registry"
 )
 
@@ -56,6 +57,7 @@ const (
 	KnownVuln         = "known-vuln"
 	NonRegistrySource = "non-registry-source"
 	Yanked            = "yanked"
+	Typosquat         = "typosquat"
 )
 
 // Finding is one risk signal on one change.
@@ -182,6 +184,9 @@ func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add a
 		}
 		add(Finding{c, FreshRelease, sev, fmt.Sprintf("published %s ago (%s)", humanAge(age), published.UTC().Format("2006-01-02 15:04 UTC"))})
 	}
+	if c.Added() {
+		checkName(c, age, add)
+	}
 	switch p.Ecosystem {
 	case lockfile.NPM:
 		checkNPM(ctx, src, c, age, add, skip)
@@ -190,6 +195,30 @@ func checkOne(ctx context.Context, cfg Config, src Sources, c diff.Change, add a
 	case lockfile.PyPI:
 		checkPyPI(ctx, src, c, add, skip)
 	}
+}
+
+// typosquatTargets is how many of an ecosystem's most-used names a new dependency is
+// compared with. Beyond about a thousand, real packages one edit apart become common.
+const typosquatTargets = 1000
+
+// establishedName is the release age past which a lookalike name is probably a real,
+// long-lived package (expresso, jslint) rather than a fresh squat.
+const establishedName = 365 * 24 * time.Hour
+
+func checkName(c diff.Change, age time.Duration, add addFunc) {
+	l := popular.For(string(c.Package.Ecosystem))
+	if l == nil {
+		return
+	}
+	target, ok := l.Lookalike(c.Package.Name, typosquatTargets)
+	if !ok {
+		return
+	}
+	sev := Medium
+	if age > establishedName {
+		sev = Low
+	}
+	add(Finding{c, Typosquat, sev, fmt.Sprintf("new dependency whose name is one edit from %#q, one of the %d most-used %s packages: check it is the one you meant", target, typosquatTargets, c.Package.Ecosystem)})
 }
 
 // recentPublisher is the release age within which a publisher change is medium severity.

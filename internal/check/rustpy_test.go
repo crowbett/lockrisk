@@ -61,3 +61,42 @@ func TestCratesAndPyPI(t *testing.T) {
 		t.Errorf("clean crate flagged:\n%s", got)
 	}
 }
+
+func TestTyposquat(t *testing.T) {
+	src := &fake{
+		published: map[string]time.Time{
+			"exppress@1.0.0": now.Add(-30 * 24 * time.Hour),
+			"expresso@0.9.2": now.Add(-10 * 365 * 24 * time.Hour),
+			"lodahs@2.0.0":   now.Add(-30 * 24 * time.Hour),
+			"lodahs@2.0.1":   now.Add(-30 * 24 * time.Hour),
+			"express@5.0.0":  now.Add(-30 * 24 * time.Hour),
+		},
+		npm: map[string]registry.NPMVersion{
+			"exppress@1.0.0": {}, "expresso@0.9.2": {}, "lodahs@2.0.0": {}, "lodahs@2.0.1": {}, "express@5.0.0": {},
+		},
+		pypi: map[string]registry.PyPIVersion{"reqeusts@2.0.0": {HasWheel: true}},
+	}
+	src.published["reqeusts@2.0.0"] = now.Add(-2 * 24 * time.Hour)
+	res := Run(context.Background(), cfg(), src, []diff.Change{
+		change(lockfile.NPM, "exppress", "", "1.0.0"),
+		change(lockfile.NPM, "expresso", "", "0.9.2"),
+		change(lockfile.NPM, "lodahs", "2.0.0", "2.0.1"), // already in the lockfile: not new
+		change(lockfile.NPM, "express", "", "5.0.0"),
+		change(lockfile.PyPI, "reqeusts", "", "2.0.0"),
+	})
+	got := summary(res)
+	for _, want := range []string{
+		"medium typosquat exppress@1.0.0: new dependency whose name is one edit from `express`",
+		"low typosquat expresso@0.9.2:",
+		"medium typosquat reqeusts@2.0.0: new dependency whose name is one edit from `requests`, one of the 1000 most-used PyPI packages",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, bad := range []string{"typosquat lodahs", "typosquat express@"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("unexpected %q in\n%s", bad, got)
+		}
+	}
+}

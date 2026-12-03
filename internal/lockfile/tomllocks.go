@@ -48,7 +48,7 @@ func parseUV(data []byte) ([]Package, error) {
 		if t["name"] == "" || t["version"] == "" {
 			continue
 		}
-		p := Package{Ecosystem: PyPI, Name: normalizePyPI(t["name"]), Version: t["version"]}
+		p := Package{Ecosystem: PyPI, Name: NormalizePyPI(t["name"]), Version: t["version"]}
 		switch {
 		case t["source.registry"] != "":
 			if !isPyPI(t["source.registry"]) {
@@ -78,7 +78,7 @@ func parsePoetry(data []byte) ([]Package, error) {
 		if t["name"] == "" || t["version"] == "" {
 			continue
 		}
-		p := Package{Ecosystem: PyPI, Name: normalizePyPI(t["name"]), Version: t["version"]}
+		p := Package{Ecosystem: PyPI, Name: NormalizePyPI(t["name"]), Version: t["version"]}
 		switch t["source.type"] {
 		case "":
 		case "legacy":
@@ -103,7 +103,7 @@ func isPyPI(index string) bool {
 
 var pypiSeparators = regexp.MustCompile(`[-_.]+`)
 
-// normalizePyPI applies PEP 503 name normalisation.
-func normalizePyPI(name string) string {
+// NormalizePyPI applies PEP 503 name normalisation.
+func NormalizePyPI(name string) string {
 	return strings.ToLower(pypiSeparators.ReplaceAllString(name, "-"))
 }
